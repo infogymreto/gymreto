@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#0f1115">
   <title>GymReto · Lector de puerta</title>
   <link rel="icon" href="icon.svg">
-  <link rel="stylesheet" href="css/style.css">
+  <link rel="stylesheet" href="css/style.css?v=3">
 </head>
 <body class="door">
   <div id="setup" class="screen hidden">
@@ -39,6 +39,13 @@
   </dialog>
 
   <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
-  <script type="module" src="js/puerta.js"></script>
+  <script>
+    window.addEventListener('error', e => showErr(e.message));
+    window.addEventListener('unhandledrejection', e => showErr(e.reason && (e.reason.message || e.reason)));
+    function showErr(m) { var d = document.getElementById('jsErr') || document.body.appendChild(Object.assign(document.createElement('div'), { id: 'jsErr' }));
+      d.textContent = 'Error: ' + m; }
+  </script>
+  <div class="ver">v3</div>
+  <script type="module" src="js/puerta.js?v=3"></script>
 </body>
 </html>

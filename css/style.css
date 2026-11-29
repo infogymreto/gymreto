@@ -122,3 +122,5 @@ body.door #reader { max-width: 520px; margin: 0 auto; border-radius: 16px; overf
 .pw-wrap input { padding-right: 46px; }
 .pw-eye { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); background: none; border: 0;
   font-size: 1.15rem; cursor: pointer; padding: 6px 8px; color: var(--muted); }
+#jsErr { position: fixed; left: 8px; right: 8px; top: 8px; z-index: 99; background: #7f1d1d; color: #fff; padding: 10px 12px; border-radius: 10px; font-size: .85rem; }
+.ver { position: fixed; right: 6px; bottom: 2px; font-size: .65rem; color: #555; z-index: 1; pointer-events: none; }
