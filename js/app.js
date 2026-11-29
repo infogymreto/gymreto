@@ -19,11 +19,30 @@ function authMsg(html) { const m = $('#authMsg'); m.innerHTML = html; m.classLis
 $('#loginForm').onsubmit = async e => {
   e.preventDefault();
   const f = new FormData(e.target);
-  const { error } = await sb.auth.signInWithPassword({ email: f.get('email'), password: f.get('password') });
-  if (error) authMsg(error.message.includes('confirm')
-    ? 'Confirma tu correo primero: revisa tu bandeja de entrada.'
-    : 'Correo o contraseña incorrectos.');
+  const btn = e.target.querySelector('[type=submit]');
+  btn.disabled = true; btn.textContent = 'Entrando…';
+  $('#authMsg').classList.add('hidden');
+  try {
+    const { error } = await sb.auth.signInWithPassword({ email: f.get('email').trim(), password: f.get('password') });
+    if (error) authMsg(/confirm/i.test(error.message)
+      ? 'Confirma tu correo primero: revisa tu bandeja de entrada.'
+      : 'Correo o contraseña incorrectos.');
+  } catch (err) {
+    authMsg('No hay conexión con el servidor. Inténtalo de nuevo.');
+  } finally {
+    btn.disabled = false; btn.textContent = 'Entrar';
+  }
 };
+
+// Botón para ver / ocultar la contraseña
+document.querySelectorAll('input[type=password]').forEach(inp => {
+  const wrap = document.createElement('div'); wrap.className = 'pw-wrap';
+  inp.parentNode.insertBefore(wrap, inp); wrap.appendChild(inp);
+  const b = document.createElement('button');
+  b.type = 'button'; b.className = 'pw-eye'; b.textContent = '👁'; b.setAttribute('aria-label', 'Ver contraseña');
+  b.onclick = () => { const show = inp.type === 'password'; inp.type = show ? 'text' : 'password'; b.textContent = show ? '🙈' : '👁'; };
+  wrap.appendChild(b);
+});
 
 $('#registerForm').onsubmit = async e => {
   e.preventDefault();
@@ -77,9 +96,19 @@ function showAuth() {
 async function start() {
   const { data: { user } } = await sb.auth.getUser();
   if (!user) return showAuth();
-  const { data } = await sb.from('profiles').select('*').eq('id', user.id).single();
+  let { data, error } = await sb.from('profiles').select('*').eq('id', user.id).maybeSingle();
+  if (!error && !data) {
+    await sb.rpc('ensure_profile');
+    ({ data, error } = await sb.from('profiles').select('*').eq('id', user.id).maybeSingle());
+  }
   me = data;
-  if (!me) return showAuth();
+  if (!me) {
+    showAuth();
+    authMsg(`No se pudo cargar tu cuenta. ${error ? 'La base de datos no está preparada (falta ejecutar schema.sql en Supabase).' : 'Inténtalo de nuevo.'}
+      <br><button class="link" id="retryOut">Salir</button>`);
+    $('#retryOut').onclick = () => sb.auth.signOut();
+    return;
+  }
   $('#auth').classList.add('hidden');
   $('#app').classList.remove('hidden');
   $('#userName').textContent = me.first_name;

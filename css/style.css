@@ -118,3 +118,7 @@ body.door #reader { max-width: 520px; margin: 0 auto; border-radius: 16px; overf
 #toast.ok { border-color: var(--green); } #toast.err { border-color: var(--red); }
 
 @media (max-width: 480px) { .row3 { flex-wrap: wrap; } .stats strong { font-size: 1.4rem; } }
+.pw-wrap { position: relative; display: flex; }
+.pw-wrap input { padding-right: 46px; }
+.pw-eye { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); background: none; border: 0;
+  font-size: 1.15rem; cursor: pointer; padding: 6px 8px; color: var(--muted); }

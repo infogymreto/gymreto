@@ -47,6 +47,32 @@ drop trigger if exists on_auth_user_created on auth.users;
 create trigger on_auth_user_created after insert on auth.users
   for each row execute function public.handle_new_user();
 
+-- Crea el perfil si falta (por ejemplo, si alguien se registró antes de instalar esta base de datos)
+create or replace function public.ensure_profile()
+returns void language plpgsql security definer set search_path = public as $$
+begin
+  if auth.uid() is null then return; end if;
+  insert into profiles (id, first_name, last_name, phone, email)
+  select u.id,
+         coalesce(u.raw_user_meta_data->>'first_name', ''),
+         coalesce(u.raw_user_meta_data->>'last_name', ''),
+         coalesce(u.raw_user_meta_data->>'phone', ''),
+         coalesce(u.email, '')
+  from auth.users u where u.id = auth.uid()
+  on conflict (id) do nothing;
+end $$;
+grant execute on function public.ensure_profile() to authenticated;
+
+-- Perfiles para usuarios que ya existían
+insert into public.profiles (id, first_name, last_name, phone, email)
+select u.id,
+       coalesce(u.raw_user_meta_data->>'first_name', ''),
+       coalesce(u.raw_user_meta_data->>'last_name', ''),
+       coalesce(u.raw_user_meta_data->>'phone', ''),
+       coalesce(u.email, '')
+from auth.users u
+on conflict (id) do nothing;
+
 -- ---------- Códigos QR de entrada (20 segundos) ----------
 create table if not exists public.qr_tokens (
   token       text primary key,
