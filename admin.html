@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0f1115">
+  <title>GymReto · Panel del jefe</title>
+  <link rel="icon" href="icon.svg">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body class="admin">
+  <div id="denied" class="screen hidden">
+    <div class="card msg">Esta página es solo para el administrador. <a href="index.html">Volver a la app</a></div>
+  </div>
+
+  <section id="panel" class="hidden">
+    <header class="top">
+      <img src="icon.svg" alt="">
+      <strong>Panel del jefe</strong>
+      <span class="spacer"></span>
+      <a class="chip" href="index.html">App</a>
+    </header>
+    <nav class="admin-tabs">
+      <button data-tab="users" class="active">Usuarios</button>
+      <button data-tab="classes">Clases</button>
+      <button data-tab="notices">Avisos</button>
+      <button data-tab="content">Contenido</button>
+      <button data-tab="door">Puerta</button>
+    </nav>
+
+    <main>
+      <!-- Usuarios -->
+      <div id="tab-users" class="tab">
+        <div class="stats" id="stats"></div>
+        <input id="search" class="search" placeholder="Buscar por nombre, teléfono o correo">
+        <div class="table-wrap"><table id="usersTable"><thead><tr>
+          <th>Nombre</th><th>Teléfono</th><th>Correo</th><th>Quedan</th><th>Última entrada</th><th></th>
+        </tr></thead><tbody></tbody></table></div>
+      </div>
+
+      <!-- Clases -->
+      <div id="tab-classes" class="tab hidden">
+        <form id="classForm" class="card form">
+          <h3>Nueva clase</h3>
+          <label>Nombre de la clase<input name="title" required placeholder="Ej. Spinning"></label>
+          <div class="row2">
+            <label>Día<input type="date" name="date" required></label>
+            <label>Hora<input type="time" name="time" required></label>
+          </div>
+          <div class="row3">
+            <label>Duración (min)<input type="number" name="duration" value="60" min="5"></label>
+            <label>Plazas<input type="number" name="capacity" value="20" min="1"></label>
+            <label>Repetir semanas<input type="number" name="repeat" value="1" min="1" max="52"></label>
+          </div>
+          <label>Monitor<input name="coach" placeholder="Opcional"></label>
+          <label>Descripción<textarea name="description" rows="2" placeholder="Opcional"></textarea></label>
+          <button class="btn primary">Guardar clase</button>
+          <p class="muted small">"Repetir semanas" crea la misma clase el mismo día y hora durante varias semanas.</p>
+        </form>
+        <div class="cal-head">
+          <button id="prevM" class="chip">‹</button>
+          <h2 id="monthTitle"></h2>
+          <button id="nextM" class="chip">›</button>
+        </div>
+        <div id="calendar" class="calendar"></div>
+        <h3 id="dayTitle"></h3>
+        <div id="dayClasses" class="list"></div>
+      </div>
+
+      <!-- Avisos -->
+      <div id="tab-notices" class="tab hidden">
+        <form id="noticeForm" class="card form">
+          <h3>Enviar aviso</h3>
+          <label>Para
+            <select name="to" id="noticeTo"><option value="">Todos los usuarios</option></select>
+          </label>
+          <label>Título<input name="title" required></label>
+          <label>Mensaje<textarea name="body" rows="4"></textarea></label>
+          <label>Imagen (opcional)<input type="file" name="image" accept="image/*"></label>
+          <button class="btn primary">Enviar</button>
+        </form>
+        <h3>Avisos enviados</h3>
+        <div id="noticeList" class="list"></div>
+      </div>
+
+      <!-- Contenido -->
+      <div id="tab-content" class="tab hidden">
+        <form class="card form" data-page="nutricion">
+          <h3>Nutrición</h3>
+          <textarea rows="10" name="content"></textarea>
+          <button class="btn primary">Guardar</button>
+        </form>
+        <form class="card form" data-page="entreno">
+          <h3>Entreno Personal</h3>
+          <textarea rows="10" name="content"></textarea>
+          <button class="btn primary">Guardar</button>
+        </form>
+      </div>
+
+      <!-- Puerta -->
+      <div id="tab-door" class="tab hidden">
+        <div class="card">
+          <h3>Lectores de la puerta</h3>
+          <p class="muted small">Cada lector (tablet, móvil o aparato en la entrada) necesita una llave. Abre el enlace del lector en ese aparato y se quedará guardada.</p>
+          <form id="doorForm" class="inline">
+            <input name="name" placeholder="Nombre, ej. Entrada principal" required>
+            <button class="btn primary small">Crear lector</button>
+          </form>
+          <div id="doorList" class="list"></div>
+        </div>
+        <div class="card">
+          <h3>QR para recepción</h3>
+          <p class="muted small">Imprime este QR: los clientes lo escanean y llegan a la app para registrarse.</p>
+          <canvas id="appQr"></canvas>
+          <p class="small"><a id="appUrl" target="_blank"></a></p>
+        </div>
+        <h3>Últimas entradas</h3>
+        <div id="lastEntries" class="list"></div>
+      </div>
+    </main>
+  </section>
+
+  <!-- Ficha de usuario -->
+  <dialog id="userDlg">
+    <div class="dlg-body">
+      <button class="close" id="closeDlg">✕</button>
+      <h2 id="uName"></h2>
+      <p class="muted small" id="uContact"></p>
+      <div class="card sessions"><span class="muted">Sesiones que le quedan</span><strong id="uSessions"></strong></div>
+      <form id="addForm" class="inline">
+        <input type="number" name="n" value="8" required>
+        <button class="btn primary small">Añadir sesiones</button>
+      </form>
+      <p class="muted small">Para quitar sesiones, pon un número negativo (ej. -1).</p>
+      <button class="btn ghost small" id="msgUser">Enviarle un aviso</button>
+      <h3>Entradas (<span id="uCount"></span>)</h3>
+      <div id="uEntries" class="list"></div>
+      <h3>Clases reservadas</h3>
+      <div id="uBookings" class="list"></div>
+    </div>
+  </dialog>
+
+  <script type="module" src="js/admin.js"></script>
+</body>
+</html>

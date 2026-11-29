@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0f1115">
+  <title>GymReto · Lector de puerta</title>
+  <link rel="icon" href="icon.svg">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body class="door">
+  <div id="setup" class="screen hidden">
+    <div class="card msg">
+      <h2>Lector no configurado</h2>
+      <p>Abre este lector desde el <b>Panel del jefe → Puerta → Abrir lector</b> en este aparato.</p>
+    </div>
+  </div>
+
+  <div id="scanner" class="hidden">
+    <header class="top"><img src="icon.svg" alt=""><strong id="doorName">Lector</strong><span class="spacer"></span>
+      <button id="settingsBtn" class="chip">⚙</button></header>
+    <p class="center muted">Enseña tu QR a la cámara</p>
+    <div id="reader"></div>
+    <div id="result" class="result hidden"><div class="big" id="resIcon"></div><h1 id="resTitle"></h1><p id="resText"></p></div>
+  </div>
+
+  <dialog id="settings">
+    <form method="dialog" class="dlg-body form">
+      <h3>Ajustes del lector</h3>
+      <label>Nombre del lector<input id="sName"></label>
+      <label>Enlace para abrir la puerta (opcional)
+        <input id="sRelay" placeholder="https://… (relé wifi, ej. Shelly Cloud)"></label>
+      <p class="muted small">Cuando el QR es válido, el lector llama a este enlace para abrir la cerradura.</p>
+      <label>Cámara
+        <select id="sCam"><option value="environment">Trasera</option><option value="user">Delantera</option></select></label>
+      <button class="btn primary" id="sSave" value="save">Guardar</button>
+      <button class="btn ghost" id="sForget" value="forget">Desconectar este lector</button>
+    </form>
+  </dialog>
+
+  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+  <script type="module" src="js/puerta.js"></script>
+</body>
+</html>

@@ -1,0 +1,57 @@
+# GymReto · App de acceso
+
+Web app sencilla para el gimnasio: registro de clientes, entrada con QR de 20 segundos,
+sesiones que se descuentan al pasar por la puerta, calendario de clases y panel del jefe.
+
+## Qué hay dentro
+
+| Página | Para quién | Qué hace |
+|---|---|---|
+| `index.html` | Clientes | Registro (nombre, apellido, teléfono, correo) con correo de confirmación. Menú Home / Clases / Nutrición / Entreno. Botón **ENTRAR** que genera un QR válido 20 s. |
+| `admin.html` | El jefe | Usuarios con sus entradas y sesiones, añadir/quitar sesiones, crear clases (con repetición semanal), ver apuntados, enviar avisos con texto e imagen, editar Nutrición y Entreno, crear lectores de puerta y el QR para recepción. |
+| `puerta.html` | La tablet/móvil de la entrada | Lee el QR con la cámara, lo comprueba y, si vale, descuenta 1 sesión, registra la entrada y (opcional) abre la puerta. |
+| `supabase/schema.sql` | Instalación | Toda la base de datos y sus reglas de seguridad. |
+
+**Reglas importantes**
+- Cada cliente empieza con **8 sesiones** (se cambia en `schema.sql`, `default 8`).
+- La sesión se descuenta **cuando el lector valida el QR**, no al generarlo. Un QR caducado o ya usado no sirve.
+- Con 0 sesiones el botón ENTRAR no genera QR y el lector deniega el acceso.
+- Los clientes no pueden cambiarse sus propias sesiones: solo el jefe.
+
+## Puesta en marcha (una sola vez)
+
+### 1. Supabase (base de datos, cuentas y correos) — gratis
+1. Crea una cuenta en https://supabase.com y pulsa **New project** (región: Europa).
+2. Ve a **SQL Editor → New query**, pega todo el contenido de `supabase/schema.sql` y pulsa **Run**.
+3. Ve a **Project Settings → API** y copia **Project URL** y la clave **anon public**.
+   Pégalas en `js/config.js` (esta clave es pública, se puede ver sin problema).
+
+### 2. Publicar la app (darle un link)
+- **Netlify** (vale con repositorio privado): https://app.netlify.com → *Add new site → Import from GitHub* → elige `gymreto` → *Deploy*. No hace falta configurar nada más.
+- O **GitHub Pages** (solo si el repositorio es público): *Settings → Pages → Branch: main / root*.
+
+### 3. Ajustes de correo en Supabase
+1. **Authentication → URL Configuration**: pon en *Site URL* el link de la app (ej. `https://gymreto.netlify.app`).
+2. **Authentication → Email Templates → Confirm signup**: puedes traducir el correo, por ejemplo:
+   *Asunto:* `Confirma tu cuenta de GymReto` · *Texto:* `¡Bienvenido a GymReto! Pulsa aquí para confirmar: {{ .ConfirmationURL }}`
+3. El envío de correos gratuito de Supabase es muy limitado (unos pocos por hora). Para el uso real, en
+   **Project Settings → Authentication → SMTP** conecta un servicio gratuito como Brevo o Resend.
+
+### 4. Hacerte jefe
+Regístrate en la app con tu correo, confírmalo y ejecuta en el **SQL Editor**:
+```sql
+update public.profiles set is_admin = true where email = 'TU_CORREO';
+```
+Al volver a entrar verás el botón **Panel jefe**.
+
+### 5. La puerta
+1. En **Panel jefe → Puerta → Crear lector**, y abre el enlace "Abrir lector" en la tablet o móvil de la entrada.
+2. Esa pantalla escanea los QR y muestra verde (bienvenido + sesiones restantes) o rojo (motivo).
+3. Para abrir la cerradura sola, en el ⚙ del lector pon el enlace de un relé wifi. Opciones:
+   - **Relé wifi tipo Shelly (≈15-20 €)** conectado al abrepuertas eléctrico, usando el enlace de Shelly Cloud (https).
+   - **Lector QR de control de acceso comercial**: puede llamar a la función `validate_qr(p_token, p_door_key)`
+     de Supabase (`POST https://TU-PROYECTO.supabase.co/rest/v1/rpc/validate_qr` con la clave anon) y abrir si `ok` es `true`.
+   - Mientras tanto, recepción usa el lector y abre a mano.
+
+### 6. QR para recepción
+En **Panel jefe → Puerta** aparece el QR con el link de la app: imprímelo y ponlo en recepción.
