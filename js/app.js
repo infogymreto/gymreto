@@ -1,4 +1,4 @@
-import { sb, $, esc, nl2br, fmtDate, fmtTime, fmtDateTime, MONTHS, REASONS, toast, renderMonth } from './common.js?v=3';
+import { sb, $, esc, nl2br, fmtDate, fmtTime, fmtDateTime, MONTHS, REASONS, toast, renderMonth } from './common.js?v=4';
 import QRCode from 'https://esm.sh/qrcode@1.5.4';
 
 let me = null;          // perfil
@@ -104,7 +104,7 @@ async function start() {
   me = data;
   if (!me) {
     showAuth();
-    authMsg(`No se pudo cargar tu cuenta. ${error ? 'La base de datos no está preparada (falta ejecutar schema.sql en Supabase).' : 'Inténtalo de nuevo.'}
+    authMsg(`No se pudo cargar tu cuenta. ${error ? `Detalle: ${esc(error.code || '')} ${esc(error.message || '')}` : 'Inténtalo de nuevo.'}
       <br><button class="link" id="retryOut">Salir</button>`);
     $('#retryOut').onclick = () => sb.auth.signOut();
     return;

@@ -279,6 +279,15 @@ drop policy if exists "imagenes publicas" on storage.objects;
 create policy "imagenes publicas" on storage.objects
   for select using (bucket_id = 'avisos');
 
+-- ---------- Permisos de acceso a la API (por si el proyecto no los da automáticamente) ----------
+grant usage on schema public to anon, authenticated;
+grant select, insert, update, delete on all tables in schema public to authenticated;
+grant usage, select on all sequences in schema public to authenticated;
+revoke all on public.qr_tokens from anon, authenticated;
+grant execute on function public.validate_qr(text, text) to anon, authenticated;
+grant execute on function public.generate_qr(), public.add_sessions(uuid, int), public.get_classes(timestamptz, timestamptz),
+  public.book_class(bigint), public.ensure_profile(), public.is_admin() to authenticated;
+
 -- =====================================================================
 -- DESPUÉS de registrarte tú en la app, ejecuta esto con tu correo
 -- para convertirte en jefe (administrador):
