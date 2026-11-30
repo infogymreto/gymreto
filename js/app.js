@@ -1,4 +1,4 @@
-import { sb, $, esc, nl2br, fmtDate, fmtTime, fmtDateTime, MONTHS, REASONS, toast, renderMonth } from './common.js?v=8';
+import { sb, $, esc, nl2br, fmtDate, fmtTime, fmtDateTime, MONTHS, REASONS, toast, renderMonth } from './common.js?v=9';
 import QRCode from 'https://esm.sh/qrcode@1.5.4';
 
 let me = null;          // perfil
@@ -234,7 +234,7 @@ function drawDay() {
       <div><b>${esc(c.title)}</b> <span class="muted">${fmtTime(c.starts_at)} · ${c.duration_min} min</span>
       ${c.coach ? `<div class="small muted">Con ${esc(c.coach)}</div>` : ''}
       ${c.description ? `<div class="small">${nl2br(c.description)}</div>` : ''}
-      <div class="small muted">${left > 0 ? `${left} plazas libres` : 'Sin plazas'}</div></div>
+      ${left <= 0 && !c.mine ? '<div class="small"><span class="tag red">Completa</span></div>' : ''}</div>
       <div>${btn}</div></div>`;
   }).join('') : '<p class="muted">No hay clases este día.</p>';
   $('#dayClasses').querySelectorAll('[data-book]').forEach(b => b.onclick = async () => {
