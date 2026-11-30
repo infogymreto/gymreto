@@ -1,5 +1,5 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
-import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js?v=7';
+import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js?v=8';
 
 export const sb = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
@@ -40,7 +40,7 @@ export const REASONS = {
 };
 
 // Calendario mensual reutilizable. classes: [{starts_at,...}]
-export function renderMonth(container, year, month, classes, selectedDay, onPick) {
+export function renderMonth(container, year, month, classes, selectedDay, onPick, admin = false) {
   const first = new Date(year, month, 1);
   const days = new Date(year, month + 1, 0).getDate();
   const offset = (first.getDay() + 6) % 7; // lunes primero
@@ -55,10 +55,17 @@ export function renderMonth(container, year, month, classes, selectedDay, onPick
   for (let d = 1; d <= days; d++) {
     const isToday = today.getFullYear() === year && today.getMonth() === month && today.getDate() === d;
     const list = (byDay[d] || []).sort((x, y) => new Date(x.starts_at) - new Date(y.starts_at));
-    const shown = list.slice(0, 3).map(c => `<span class="cls${c.mine ? ' mine' : ''}" title="${esc(c.title)} ${fmtTime(c.starts_at)}"><span class="t">${fmtTime(c.starts_at)}</span>${esc(c.title)}</span>`).join('');
+    const shown = list.slice(0, 3).map(c => {
+      const mine = !admin && c.mine, full = c.booked >= c.capacity;
+      const count = admin ? `<span class="n${full ? ' full' : ''}">${c.booked}/${c.capacity}</span>` : '';
+      return `<span class="cls${mine ? ' mine' : ''}" data-cls="${c.id}" title="${esc(c.title)} ${fmtTime(c.starts_at)}${admin ? ` · ${c.booked} apuntados` : ''}"><span class="t">${fmtTime(c.starts_at)}</span><span class="nm">${esc(c.title)}</span>${count}</span>`;
+    }).join('');
     html += `<button class="day${isToday ? ' today' : ''}${d === selectedDay ? ' sel' : ''}" data-d="${d}">
       <span class="num">${d}</span>${shown}${list.length > 3 ? `<span class="more">+${list.length - 3} más</span>` : ''}</button>`;
   }
   container.innerHTML = html;
-  container.querySelectorAll('.day').forEach(b => b.onclick = () => onPick(+b.dataset.d));
+  container.querySelectorAll('.day').forEach(b => b.onclick = e => {
+    const cls = e.target.closest('[data-cls]');
+    onPick(+b.dataset.d, cls ? +cls.dataset.cls : null);
+  });
 }

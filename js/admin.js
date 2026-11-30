@@ -1,9 +1,9 @@
-import { sb, $, esc, nl2br, fmtDate, fmtTime, fmtDateTime, MONTHS, toast, renderMonth } from './common.js?v=7';
+import { sb, $, esc, nl2br, fmtDate, fmtTime, fmtDateTime, MONTHS, toast, renderMonth } from './common.js?v=8';
 import QRCode from 'https://esm.sh/qrcode@1.5.4';
 
 let users = [];
 let current = null;
-let calY, calM, selDay, monthClasses = [];
+let calY, calM, selDay, monthClasses = [], focusCls = null;
 
 // ---------- Acceso solo admin ----------
 const { data: { user } } = await sb.auth.getUser();
@@ -239,7 +239,7 @@ async function loadMonth() {
   const from = new Date(calY, calM, 1), to = new Date(calY, calM + 1, 1);
   const { data } = await sb.rpc('get_classes', { p_from: from.toISOString(), p_to: to.toISOString() });
   monthClasses = data || [];
-  renderMonth($('#calendar'), calY, calM, monthClasses, selDay, d => { selDay = d; loadMonth(); });
+  renderMonth($('#calendar'), calY, calM, monthClasses, selDay, (d, clsId) => { selDay = d; focusCls = clsId; loadMonth(); }, true);
   drawDay();
 }
 
@@ -259,10 +259,20 @@ function drawDay() {
     await sb.from('classes').delete().eq('id', +b.dataset.del);
     toast('Clase borrada'); loadMonth();
   });
-  $('#dayClasses').querySelectorAll('[data-att]').forEach(b => b.onclick = async () => {
-    const { data } = await sb.from('bookings').select('profiles(first_name,last_name,phone)').eq('class_id', +b.dataset.att);
-    $('#att-' + b.dataset.att).innerHTML = (data || []).map(x => `${esc(x.profiles.first_name)} ${esc(x.profiles.last_name)} (${esc(x.profiles.phone)})`).join('<br>') || 'Nadie apuntado todavía.';
-  });
+  const showAtt = async id => {
+    const box = $('#att-' + id);
+    if (!box) return;
+    const { data } = await sb.from('bookings').select('profiles(first_name,last_name,phone)').eq('class_id', id);
+    box.innerHTML = (data || []).map((x, i) => `${i + 1}. ${esc(x.profiles.first_name)} ${esc(x.profiles.last_name)} <span class="muted">(${esc(x.profiles.phone)})</span>`).join('<br>') || 'Nadie apuntado todavía.';
+  };
+  $('#dayClasses').querySelectorAll('[data-att]').forEach(b => b.onclick = () => showAtt(+b.dataset.att));
+  // Al pulsar el día se abren las listas de apuntados
+  list.forEach(c => showAtt(c.id));
+  if (focusCls) {
+    const el = $('#att-' + focusCls)?.closest('.class-item');
+    if (el) { el.classList.add('focus'); el.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
+    focusCls = null;
+  }
 }
 
 $('#classForm').onsubmit = async e => {
