@@ -491,3 +491,67 @@ begin
 exception when others then
   raise notice 'No se pudo programar la tarea diaria: %', sqlerrm;
 end $$;
+
+-- =====================================================================
+-- Avisos también por correo (Brevo, gratis hasta 300 correos al día)
+-- =====================================================================
+do $$ begin
+  create extension if not exists pg_net;
+exception when others then raise notice 'pg_net no disponible: %', sqlerrm; end $$;
+
+-- Ajustes privados (nadie los puede leer desde la app)
+create table if not exists public.app_settings (
+  key   text primary key,
+  value text not null default ''
+);
+alter table public.app_settings enable row level security;
+revoke all on public.app_settings from anon, authenticated;
+
+create or replace function public.setting(p_key text)
+returns text language sql stable security definer set search_path = public as $$
+  select value from app_settings where key = p_key;
+$$;
+revoke all on function public.setting(text) from public, anon, authenticated;
+
+-- Envía un correo con Brevo (si está configurado)
+create or replace function public.send_email(p_to text, p_name text, p_subject text, p_text text, p_image text default null)
+returns boolean language plpgsql security definer set search_path = public as $$
+declare v_key text := setting('brevo_api_key'); v_from text := setting('email_from');
+        v_html text;
+begin
+  if coalesce(v_key, '') = '' or coalesce(v_from, '') = '' or coalesce(p_to, '') = '' then return false; end if;
+  v_html := '<div style="font-family:Arial,sans-serif;max-width:520px;margin:auto;background:#0a0a0a;color:#f5f5f5;padding:24px;border-radius:14px">'
+    || '<h2 style="color:#ffc400;margin:0 0 12px">' || replace(replace(p_subject, '<', '&lt;'), '>', '&gt;') || '</h2>'
+    || coalesce('<img src="' || p_image || '" style="max-width:100%;border-radius:10px;margin-bottom:12px">', '')
+    || '<p style="font-size:16px;line-height:1.5">' || replace(replace(replace(p_text, '<', '&lt;'), '>', '&gt;'), E'\n', '<br>') || '</p>'
+    || coalesce('<p><a href="' || nullif(setting('app_url'), '') || '" style="display:inline-block;background:#ffc400;color:#0a0a0a;padding:12px 18px;border-radius:10px;text-decoration:none;font-weight:bold">Abrir GymReto</a></p>', '')
+    || '<p style="color:#888;font-size:12px;margin-top:24px">GymReto</p></div>';
+  perform net.http_post(
+    url := 'https://api.brevo.com/v3/smtp/email',
+    headers := jsonb_build_object('api-key', v_key, 'Content-Type', 'application/json', 'accept', 'application/json'),
+    body := jsonb_build_object(
+      'sender', jsonb_build_object('email', v_from, 'name', coalesce(nullif(setting('email_from_name'), ''), 'GymReto')),
+      'to', jsonb_build_array(jsonb_build_object('email', p_to, 'name', coalesce(nullif(p_name, ''), p_to))),
+      'subject', p_subject,
+      'htmlContent', v_html));
+  return true;
+exception when others then
+  raise notice 'No se pudo enviar el correo: %', sqlerrm;
+  return false;
+end $$;
+revoke all on function public.send_email(text, text, text, text, text) from public, anon, authenticated;
+
+-- Cada aviso automático (y los avisos del jefe a un cliente concreto) se envía también por correo
+create or replace function public.notify_by_email()
+returns trigger language plpgsql security definer set search_path = public as $$
+declare p profiles%rowtype;
+begin
+  if new.user_id is null then return new; end if;
+  if new.auto_key is null and coalesce(setting('email_admin_notices'), 'si') <> 'si' then return new; end if;
+  select * into p from profiles where id = new.user_id;
+  perform send_email(p.email, p.first_name || ' ' || p.last_name, new.title, new.body, new.image_url);
+  return new;
+end $$;
+drop trigger if exists notifications_email on public.notifications;
+create trigger notifications_email after insert on public.notifications
+  for each row execute function public.notify_by_email();
