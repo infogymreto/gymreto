@@ -1,5 +1,5 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
-import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js?v=5';
+import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js?v=6';
 
 export const sb = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
@@ -54,10 +54,10 @@ export function renderMonth(container, year, month, classes, selectedDay, onPick
   for (let i = 0; i < offset; i++) html += '<div></div>';
   for (let d = 1; d <= days; d++) {
     const isToday = today.getFullYear() === year && today.getMonth() === month && today.getDate() === d;
-    const list = byDay[d] || [];
-    const mine = list.some(c => c.mine);
+    const list = (byDay[d] || []).sort((x, y) => new Date(x.starts_at) - new Date(y.starts_at));
+    const shown = list.slice(0, 3).map(c => `<span class="cls${c.mine ? ' mine' : ''}" title="${esc(c.title)} ${fmtTime(c.starts_at)}"><span class="t">${fmtTime(c.starts_at)}</span>${esc(c.title)}</span>`).join('');
     html += `<button class="day${isToday ? ' today' : ''}${d === selectedDay ? ' sel' : ''}" data-d="${d}">
-      <span>${d}</span>${list.length ? `<i class="dot${mine ? ' mine' : ''}">${list.length}</i>` : ''}</button>`;
+      <span class="num">${d}</span>${shown}${list.length > 3 ? `<span class="more">+${list.length - 3} más</span>` : ''}</button>`;
   }
   container.innerHTML = html;
   container.querySelectorAll('.day').forEach(b => b.onclick = () => onPick(+b.dataset.d));
