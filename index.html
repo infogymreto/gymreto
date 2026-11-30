@@ -8,7 +8,7 @@
   <link rel="manifest" href="manifest.json">
   <link rel="icon" href="icon.svg">
   <link rel="apple-touch-icon" href="icon.svg">
-  <link rel="stylesheet" href="css/style.css?v=9">
+  <link rel="stylesheet" href="css/style.css?v=10">
 </head>
 <body>
   <!-- Acceso / registro -->
@@ -51,6 +51,7 @@
     <main>
       <div id="tab-home" class="tab">
         <p class="hello">Hola, <span id="userName"></span></p>
+        <div id="alertBox" class="alert hidden"></div>
         <div class="card sessions">
           <div><span class="muted">Sesiones disponibles</span><div class="small muted" id="sessionsUntil"></div></div>
           <strong id="sessionsLeft">–</strong>
@@ -77,6 +78,9 @@
           <button id="nextM" class="chip">›</button>
         </div>
         <div id="calendar" class="calendar"></div>
+        <div class="legend small muted"><span class="cls-demo">18:00 Clase</span> disponible
+          <span class="cls-demo mine">✓ Clase</span> estás apuntado
+          <span class="cls-demo full">Completa</span> sin plazas</div>
         <h3 id="dayTitle"></h3>
         <div id="dayClasses" class="list"></div>
       </div>
@@ -106,7 +110,7 @@
     function showErr(m) { var d = document.getElementById('jsErr') || document.body.appendChild(Object.assign(document.createElement('div'), { id: 'jsErr' }));
       d.textContent = 'Error: ' + m; }
   </script>
-  <div class="ver">v9</div>
-  <script type="module" src="js/app.js?v=9"></script>
+  <div class="ver">v10</div>
+  <script type="module" src="js/app.js?v=10"></script>
 </body>
 </html>

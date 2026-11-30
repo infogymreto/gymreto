@@ -425,3 +425,69 @@ grant execute on function public.generate_qr(), public.add_sessions(uuid, int, d
 --
 --   update public.profiles set is_admin = true where email = 'TU_CORREO';
 -- =====================================================================
+
+-- =====================================================================
+-- Avisos automáticos (cada día a las 9:00): sesiones que caducan y cuotas que vencen
+-- =====================================================================
+alter table public.notifications add column if not exists auto_key text;
+create unique index if not exists notifications_auto_key on public.notifications (auto_key);
+
+create or replace function public.daily_notices()
+returns int language plpgsql security definer set search_path = public as $$
+declare n int := 0; k int;
+begin
+  -- Sesiones que caducan hoy (y aún quedan)
+  insert into notifications (title, body, user_id, auto_key)
+  select 'Tus sesiones caducan hoy',
+         'Hoy es el último día para usar tus ' || sum(s.remaining) || ' sesiones. Pasa por recepción para renovar tu bono.',
+         s.user_id, 'cad:' || s.user_id || ':' || today_es()
+  from session_packs s
+  where s.expires_on = today_es() and s.remaining > 0 and s.starts_on <= today_es()
+  group by s.user_id
+  on conflict (auto_key) do nothing;
+  get diagnostics k = row_count; n := n + k;
+
+  -- Sesiones que caducan en 3 días
+  insert into notifications (title, body, user_id, auto_key)
+  select 'Tus sesiones caducan pronto',
+         'Te quedan ' || sum(s.remaining) || ' sesiones que caducan el ' || to_char(today_es() + 3, 'DD/MM') || '. ¡Aprovéchalas!',
+         s.user_id, 'cad3:' || s.user_id || ':' || (today_es() + 3)
+  from session_packs s
+  where s.expires_on = today_es() + 3 and s.remaining > 0 and s.starts_on <= today_es()
+  group by s.user_id
+  on conflict (auto_key) do nothing;
+  get diagnostics k = row_count; n := n + k;
+
+  -- Cuota que vence hoy
+  insert into notifications (title, body, user_id, auto_key)
+  select 'Hoy vence tu cuota',
+         'Tu cuota de ' || coalesce(nullif(p.activity, ''), 'GymReto') || ' vence hoy. Puedes pagarla en recepción.',
+         p.id, 'pago:' || p.id || ':' || p.next_payment
+  from profiles p where p.next_payment = today_es()
+  on conflict (auto_key) do nothing;
+  get diagnostics k = row_count; n := n + k;
+
+  -- Cuota que vence en 3 días
+  insert into notifications (title, body, user_id, auto_key)
+  select 'Tu cuota vence pronto',
+         'Tu cuota vence el ' || to_char(p.next_payment, 'DD/MM') || '. Recuerda pagarla en recepción.',
+         p.id, 'pago3:' || p.id || ':' || p.next_payment
+  from profiles p where p.next_payment = today_es() + 3
+  on conflict (auto_key) do nothing;
+  get diagnostics k = row_count; n := n + k;
+
+  -- Borra avisos automáticos de hace más de 60 días
+  delete from notifications where auto_key is not null and created_at < now() - interval '60 days';
+  return n;
+end $$;
+revoke all on function public.daily_notices() from public, anon, authenticated;
+
+-- Programa la tarea diaria (8:00 UTC = 9:00 en España en invierno)
+do $$
+begin
+  create extension if not exists pg_cron;
+  perform cron.schedule('gymreto-avisos-diarios', '0 8 * * *', 'select public.daily_notices()');
+  perform public.daily_notices();
+exception when others then
+  raise notice 'No se pudo programar la tarea diaria: %', sqlerrm;
+end $$;

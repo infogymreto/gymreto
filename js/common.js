@@ -1,5 +1,5 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
-import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js?v=9';
+import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js?v=10';
 
 export const sb = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
@@ -59,7 +59,7 @@ export function renderMonth(container, year, month, classes, selectedDay, onPick
       const mine = !admin && c.mine, full = c.booked >= c.capacity;
       const count = admin ? `<span class="n${full ? ' full' : ''}">${c.booked}/${c.capacity}</span>`
         : full && !mine ? '<span class="n full">Completa</span>' : '';
-      return `<span class="cls${mine ? ' mine' : ''}${!admin && full && !mine ? ' full' : ''}" data-cls="${c.id}" title="${esc(c.title)} ${fmtTime(c.starts_at)}${admin ? ` · ${c.booked} apuntados` : full ? ' · Completa' : ''}"><span class="t">${fmtTime(c.starts_at)}</span><span class="nm">${esc(c.title)}</span>${count}</span>`;
+      return `<span class="cls${mine ? ' mine' : ''}${!admin && full && !mine ? ' full' : ''}" data-cls="${c.id}" title="${esc(c.title)} ${fmtTime(c.starts_at)}${admin ? ` · ${c.booked} apuntados` : mine ? ' · Estás apuntado' : full ? ' · Completa' : ''}"><span class="t">${fmtTime(c.starts_at)}</span><span class="nm">${mine ? '✓ ' : ''}${esc(c.title)}</span>${count}</span>`;
     }).join('');
     html += `<button class="day${isToday ? ' today' : ''}${d === selectedDay ? ' sel' : ''}" data-d="${d}">
       <span class="num">${d}</span>${shown}${list.length > 3 ? `<span class="more">+${list.length - 3} más</span>` : ''}</button>`;

@@ -1,4 +1,4 @@
-import { sb, $, esc, nl2br, fmtDate, fmtTime, fmtDateTime, MONTHS, REASONS, toast, renderMonth } from './common.js?v=9';
+import { sb, $, esc, nl2br, fmtDate, fmtTime, fmtDateTime, MONTHS, REASONS, toast, renderMonth } from './common.js?v=10';
 import QRCode from 'https://esm.sh/qrcode@1.5.4';
 
 let me = null;          // perfil
@@ -128,6 +128,21 @@ function renderSessions() {
   $('#sessionsLeft').textContent = n;
   $('#sessionsUntil').textContent = n > 0 && status.next_expiry
     ? `Válidas hasta el ${new Date(status.next_expiry + 'T12:00').toLocaleDateString('es-ES', { day: 'numeric', month: 'long' })}` : '';
+  // Avisos de caducidad y de cuota
+  const today = new Date(); today.setHours(12, 0, 0, 0);
+  const days = d => d ? Math.round((new Date(d + 'T12:00') - today) / 864e5) : null;
+  const dm = d => new Date(d + 'T12:00').toLocaleDateString('es-ES', { day: 'numeric', month: 'long' });
+  const alerts = [];
+  const de = days(status.next_expiry);
+  if (n > 0 && de === 0) alerts.push(['red', `⚠️ Tus ${n} sesiones caducan <b>hoy</b>. ¡Úsalas o renueva en recepción!`]);
+  else if (n > 0 && de !== null && de <= 3) alerts.push(['amber', `⏳ Tus sesiones caducan el <b>${dm(status.next_expiry)}</b>.`]);
+  if (status.pay_status === 'vencido') alerts.push(['red', '💶 Tu cuota está <b>vencida</b>. Pásate por recepción.']);
+  else if (status.pay_status === 'vence_pronto') {
+    const dp = days(status.next_payment);
+    alerts.push(['amber', dp === 0 ? '💶 Tu cuota vence <b>hoy</b>.' : `💶 Tu cuota vence el <b>${dm(status.next_payment)}</b>.`]);
+  }
+  $('#alertBox').innerHTML = alerts.map(([c, t]) => `<div class="alert-item ${c}">${t}</div>`).join('');
+  $('#alertBox').classList.toggle('hidden', !alerts.length);
   $('#enterBtn').disabled = n <= 0;
   $('#enterMsg').textContent = n <= 0 ? REASONS.sin_sesiones : '';
 }

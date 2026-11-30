@@ -181,3 +181,14 @@ h2, h3 { color: var(--text); }
   .calendar .cls { font-size: .58rem; }
   .calendar .cls .n { font-size: .5rem; padding: 0 2px; letter-spacing: -.02em; }
 }
+/* Clases en las que estoy apuntado: negro con borde amarillo y ✓ */
+.calendar .cls.mine { background: var(--ink); color: var(--accent); box-shadow: inset 0 0 0 1.5px var(--accent); }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; margin: -4px 0 8px; }
+.cls-demo { font-size: .72rem; font-weight: 600; padding: 2px 6px; border-radius: 5px; background: var(--accent); color: var(--ink); }
+.cls-demo.mine { background: var(--ink); color: var(--accent); box-shadow: inset 0 0 0 1.5px var(--accent); }
+.cls-demo.full { background: #3a3a3a; color: #fff; box-shadow: inset 0 0 0 1.5px var(--red); }
+.class-item.mine { border-color: var(--accent); }
+.alert { display: flex; flex-direction: column; gap: 8px; margin: 10px 0; }
+.alert-item { padding: 12px 14px; border-radius: 12px; font-size: .95rem; }
+.alert-item.red { background: #2a0a09; border: 1px solid var(--red); }
+.alert-item.amber { background: #2a2205; border: 1px solid var(--accent); }
