@@ -10,7 +10,7 @@ create table if not exists public.profiles (
   last_name   text not null default '',
   phone       text not null default '',
   email       text not null default '',
-  sessions    int  not null default 8 check (sessions >= 0),
+  sessions    int  not null default 0 check (sessions >= 0), -- ya no se usa: ver session_packs
   is_admin    boolean not null default false,
   created_at  timestamptz not null default now()
 );
@@ -105,6 +105,79 @@ drop policy if exists "admin gestiona puertas" on public.door_keys;
 create policy "admin gestiona puertas" on public.door_keys
   for all using (public.is_admin()) with check (public.is_admin());
 
+-- ---------- Datos de la cuota en la ficha del cliente ----------
+alter table public.profiles alter column sessions set default 0;
+alter table public.profiles add column if not exists activity     text not null default '';
+alter table public.profiles add column if not exists group_days   text not null default '';  -- ej. L-M, L-M-V, M-J
+alter table public.profiles add column if not exists shift        text not null default '';  -- M (mañana) / T (tarde)
+alter table public.profiles add column if not exists fee          numeric(8,2) not null default 0;
+alter table public.profiles add column if not exists start_date   date;
+alter table public.profiles add column if not exists next_payment date;
+alter table public.profiles add column if not exists notes        text not null default '';
+
+-- Fecha de hoy en España
+create or replace function public.today_es()
+returns date language sql stable as $$ select (now() at time zone 'Europe/Madrid')::date $$;
+
+-- ---------- Bonos de sesiones con caducidad ----------
+create table if not exists public.session_packs (
+  id          bigint generated always as identity primary key,
+  user_id     uuid not null references public.profiles on delete cascade,
+  amount      int  not null check (amount > 0),
+  remaining   int  not null check (remaining >= 0),
+  starts_on   date not null,
+  expires_on  date not null,
+  created_at  timestamptz not null default now()
+);
+alter table public.session_packs enable row level security;
+drop policy if exists "bonos propios o admin" on public.session_packs;
+create policy "bonos propios o admin" on public.session_packs
+  for select using (auth.uid() = user_id or public.is_admin());
+drop policy if exists "admin gestiona bonos" on public.session_packs;
+create policy "admin gestiona bonos" on public.session_packs
+  for all using (public.is_admin()) with check (public.is_admin());
+
+-- ---------- Pagos ----------
+create table if not exists public.payments (
+  id           bigint generated always as identity primary key,
+  user_id      uuid not null references public.profiles on delete cascade,
+  amount       numeric(8,2) not null default 0,
+  paid_on      date not null,
+  period_to    date,
+  note         text not null default '',
+  created_at   timestamptz not null default now()
+);
+alter table public.payments enable row level security;
+drop policy if exists "pagos propios o admin" on public.payments;
+create policy "pagos propios o admin" on public.payments
+  for select using (auth.uid() = user_id or public.is_admin());
+drop policy if exists "admin gestiona pagos" on public.payments;
+create policy "admin gestiona pagos" on public.payments
+  for all using (public.is_admin()) with check (public.is_admin());
+
+-- Sesiones válidas hoy (suma de bonos activos)
+create or replace function public.available_sessions(p_user uuid)
+returns int language sql stable security definer set search_path = public as $$
+  select coalesce(sum(remaining), 0)::int from session_packs
+  where user_id = p_user and starts_on <= today_es() and expires_on >= today_es();
+$$;
+
+-- Al día / Vence pronto (7 días) / Vencido / Sin cuota
+create or replace function public.pay_status(p_next date)
+returns text language sql stable as $$
+  select case when p_next is null then 'sin_cuota'
+              when p_next < today_es() then 'vencido'
+              when p_next <= today_es() + 7 then 'vence_pronto'
+              else 'al_dia' end;
+$$;
+
+-- Pasa al sistema de bonos las sesiones que ya tenía cada cliente (válidas 1 mes desde hoy)
+insert into public.session_packs (user_id, amount, remaining, starts_on, expires_on)
+select p.id, p.sessions, p.sessions, today_es(), (today_es() + interval '1 month' - interval '1 day')::date
+from public.profiles p
+where p.sessions > 0 and not exists (select 1 from public.session_packs s where s.user_id = p.id);
+update public.profiles set sessions = 0 where sessions <> 0;
+
 -- El cliente pulsa ENTRAR: genera un QR válido 20 segundos
 create or replace function public.generate_qr()
 returns json language plpgsql security definer set search_path = public as $$
@@ -114,11 +187,10 @@ declare
   v_exp timestamptz := now() + interval '20 seconds';
 begin
   if auth.uid() is null then raise exception 'no_autenticado'; end if;
-  select sessions into v_sessions from profiles where id = auth.uid();
-  if coalesce(v_sessions, 0) <= 0 then
+  v_sessions := available_sessions(auth.uid());
+  if v_sessions <= 0 then
     return json_build_object('ok', false, 'reason', 'sin_sesiones');
   end if;
-  -- anula QRs anteriores no usados
   delete from qr_tokens where user_id = auth.uid() and used_at is null;
   v_token := replace(gen_random_uuid()::text, '-', '') || replace(gen_random_uuid()::text, '-', '');
   insert into qr_tokens (token, user_id, expires_at) values (v_token, auth.uid(), v_exp);
@@ -127,13 +199,14 @@ end $$;
 revoke all on function public.generate_qr() from public, anon;
 grant execute on function public.generate_qr() to authenticated;
 
--- El lector de la puerta comprueba el QR: si vale, descuenta 1 sesión y registra la entrada
+-- El lector de la puerta comprueba el QR: si vale, descuenta 1 sesión del bono que caduca antes
 create or replace function public.validate_qr(p_token text, p_door_key text)
 returns json language plpgsql security definer set search_path = public as $$
 declare
   v_door door_keys%rowtype;
   v_tok  qr_tokens%rowtype;
   v_prof profiles%rowtype;
+  v_pack bigint;
 begin
   select * into v_door from door_keys where key = p_door_key;
   if not found then return json_build_object('ok', false, 'reason', 'lector_no_autorizado'); end if;
@@ -144,34 +217,92 @@ begin
   if v_tok.expires_at < now() then return json_build_object('ok', false, 'reason', 'qr_caducado'); end if;
 
   select * into v_prof from profiles where id = v_tok.user_id for update;
-  if v_prof.sessions <= 0 then
+  select id into v_pack from session_packs
+    where user_id = v_prof.id and remaining > 0 and starts_on <= today_es() and expires_on >= today_es()
+    order by expires_on, id limit 1 for update;
+  if v_pack is null then
     return json_build_object('ok', false, 'reason', 'sin_sesiones',
       'name', v_prof.first_name || ' ' || v_prof.last_name);
   end if;
 
   update qr_tokens set used_at = now() where token = p_token;
-  update profiles set sessions = sessions - 1 where id = v_prof.id;
+  update session_packs set remaining = remaining - 1 where id = v_pack;
   insert into entries (user_id, door) values (v_prof.id, v_door.name);
   delete from qr_tokens where expires_at < now() - interval '1 day';
 
   return json_build_object('ok', true,
     'name', v_prof.first_name || ' ' || v_prof.last_name,
-    'remaining', v_prof.sessions - 1);
+    'remaining', available_sessions(v_prof.id));
 end $$;
 revoke all on function public.validate_qr(text, text) from public;
 grant execute on function public.validate_qr(text, text) to anon, authenticated;
 
--- El jefe añade (o quita, con número negativo) sesiones
-create or replace function public.add_sessions(p_user uuid, p_amount int)
+-- El jefe añade un bono de sesiones con fecha de inicio y de caducidad
+drop function if exists public.add_sessions(uuid, int);
+create or replace function public.add_sessions(p_user uuid, p_amount int, p_from date, p_to date)
 returns int language plpgsql security definer set search_path = public as $$
-declare v int;
 begin
   if not public.is_admin() then raise exception 'solo_admin'; end if;
-  update profiles set sessions = greatest(0, sessions + p_amount) where id = p_user
-  returning sessions into v;
-  return v;
+  if p_amount <= 0 then raise exception 'cantidad_no_valida'; end if;
+  if p_to < p_from then raise exception 'fechas_no_validas'; end if;
+  insert into session_packs (user_id, amount, remaining, starts_on, expires_on)
+  values (p_user, p_amount, p_amount, p_from, p_to);
+  return available_sessions(p_user);
 end $$;
-grant execute on function public.add_sessions(uuid, int) to authenticated;
+grant execute on function public.add_sessions(uuid, int, date, date) to authenticated;
+
+-- El jefe registra un pago: renueva la cuota y, si quiere, añade el bono de sesiones
+create or replace function public.record_payment(p_user uuid, p_amount numeric, p_paid_on date,
+  p_period_to date, p_sessions int, p_sessions_from date, p_note text default '')
+returns json language plpgsql security definer set search_path = public as $$
+begin
+  if not public.is_admin() then raise exception 'solo_admin'; end if;
+  insert into payments (user_id, amount, paid_on, period_to, note)
+  values (p_user, coalesce(p_amount, 0), coalesce(p_paid_on, today_es()), p_period_to, coalesce(p_note, ''));
+  update profiles set next_payment = p_period_to,
+    start_date = coalesce(start_date, coalesce(p_sessions_from, p_paid_on, today_es()))
+  where id = p_user;
+  if coalesce(p_sessions, 0) > 0 then
+    insert into session_packs (user_id, amount, remaining, starts_on, expires_on)
+    -- las sesiones valen hasta el día antes del siguiente pago
+    values (p_user, p_sessions, p_sessions, coalesce(p_sessions_from, today_es()),
+            greatest(coalesce(p_sessions_from, today_es()), p_period_to - 1));
+  end if;
+  return json_build_object('ok', true, 'sessions', available_sessions(p_user));
+end $$;
+grant execute on function public.record_payment(uuid, numeric, date, date, int, date, text) to authenticated;
+
+-- Lista de clientes para el panel del jefe
+drop function if exists public.admin_users();
+create or replace function public.admin_users()
+returns table (id uuid, first_name text, last_name text, phone text, email text, is_admin boolean,
+  created_at timestamptz, activity text, group_days text, shift text, fee numeric, start_date date,
+  next_payment date, notes text, sessions int, sessions_until date, pay_status text, last_entry timestamptz)
+language sql stable security definer set search_path = public as $$
+  select p.id, p.first_name, p.last_name, p.phone, p.email, p.is_admin, p.created_at,
+         p.activity, p.group_days, p.shift, p.fee, p.start_date, p.next_payment, p.notes,
+         available_sessions(p.id),
+         (select max(expires_on) from session_packs s where s.user_id = p.id and s.remaining > 0
+            and s.starts_on <= today_es() and s.expires_on >= today_es()),
+         pay_status(p.next_payment),
+         (select max(e.created_at) from entries e where e.user_id = p.id)
+  from profiles p
+  where public.is_admin()
+  order by p.created_at desc;
+$$;
+grant execute on function public.admin_users() to authenticated;
+
+-- Lo que ve el cliente en su Home
+create or replace function public.my_status()
+returns json language sql stable security definer set search_path = public as $$
+  select json_build_object(
+    'sessions', available_sessions(auth.uid()),
+    'next_expiry', (select min(expires_on) from session_packs s where s.user_id = auth.uid()
+                     and s.remaining > 0 and s.starts_on <= today_es() and s.expires_on >= today_es()),
+    'next_payment', (select next_payment from profiles where id = auth.uid()),
+    'pay_status', (select pay_status(next_payment) from profiles where id = auth.uid()));
+$$;
+grant execute on function public.my_status() to authenticated;
 
 -- ---------- Clases y reservas ----------
 create table if not exists public.classes (
@@ -285,7 +416,7 @@ grant select, insert, update, delete on all tables in schema public to authentic
 grant usage, select on all sequences in schema public to authenticated;
 revoke all on public.qr_tokens from anon, authenticated;
 grant execute on function public.validate_qr(text, text) to anon, authenticated;
-grant execute on function public.generate_qr(), public.add_sessions(uuid, int), public.get_classes(timestamptz, timestamptz),
+grant execute on function public.generate_qr(), public.add_sessions(uuid, int, date, date), public.get_classes(timestamptz, timestamptz),
   public.book_class(bigint), public.ensure_profile(), public.is_admin() to authenticated;
 
 -- =====================================================================

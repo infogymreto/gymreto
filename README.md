@@ -13,7 +13,11 @@ sesiones que se descuentan al pasar por la puerta, calendario de clases y panel 
 | `supabase/schema.sql` | Instalación | Toda la base de datos y sus reglas de seguridad. |
 
 **Reglas importantes**
-- Cada cliente empieza con **8 sesiones** (se cambia en `schema.sql`, `default 8`).
+- Las sesiones van en **bonos** con fecha de inicio y de caducidad. Si no se usan antes de caducar, se pierden.
+  El jefe las añade desde la ficha del cliente: al **registrar un pago** (valen hasta el día antes del próximo pago)
+  o como **sesiones sueltas** (1 semana, 1, 2 o 3 meses, o hasta una fecha).
+- Cada cliente tiene su cuota: actividad, grupo, turno, importe, fecha de inicio y próximo pago.
+  La situación se calcula sola: **Al día**, **Vence pronto** (7 días o menos) o **Vencido**.
 - La sesión se descuenta **cuando el lector valida el QR**, no al generarlo. Un QR caducado o ya usado no sirve.
 - Con 0 sesiones el botón ENTRAR no genera QR y el lector deniega el acceso.
 - Los clientes no pueden cambiarse sus propias sesiones: solo el jefe.

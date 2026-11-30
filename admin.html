@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#0f1115">
   <title>GymReto · Panel del jefe</title>
   <link rel="icon" href="icon.svg">
-  <link rel="stylesheet" href="css/style.css?v=4">
+  <link rel="stylesheet" href="css/style.css?v=5">
 </head>
 <body class="admin">
   <div id="denied" class="screen hidden">
@@ -32,9 +32,18 @@
       <!-- Usuarios -->
       <div id="tab-users" class="tab">
         <div class="stats" id="stats"></div>
-        <input id="search" class="search" placeholder="Buscar por nombre, teléfono o correo">
+        <div class="filters">
+          <input id="search" class="search" placeholder="Buscar por nombre, teléfono, correo o actividad">
+          <div class="chips" id="filterChips">
+            <button class="chip active" data-f="">Todos</button>
+            <button class="chip" data-f="vencido">Vencidos</button>
+            <button class="chip" data-f="vence_pronto">Vence pronto</button>
+            <button class="chip" data-f="al_dia">Al día</button>
+            <button class="chip" data-f="sin_sesiones">Sin sesiones</button>
+          </div>
+        </div>
         <div class="table-wrap"><table id="usersTable"><thead><tr>
-          <th>Nombre</th><th>Teléfono</th><th>Correo</th><th>Quedan</th><th>Última entrada</th><th></th>
+          <th>Nombre</th><th>Teléfono</th><th>Actividad</th><th>Cuota</th><th>Sesiones</th><th>Próximo pago</th><th>Situación</th>
         </tr></thead><tbody></tbody></table></div>
       </div>
 
@@ -120,18 +129,83 @@
     </main>
   </section>
 
-  <!-- Ficha de usuario -->
+  <!-- Ficha de cliente -->
   <dialog id="userDlg">
     <div class="dlg-body">
       <button class="close" id="closeDlg">✕</button>
       <h2 id="uName"></h2>
       <p class="muted small" id="uContact"></p>
-      <div class="card sessions"><span class="muted">Sesiones que le quedan</span><strong id="uSessions"></strong></div>
-      <form id="addForm" class="inline">
-        <input type="number" name="n" value="8" required>
-        <button class="btn primary small">Añadir sesiones</button>
-      </form>
-      <p class="muted small">Para quitar sesiones, pon un número negativo (ej. -1).</p>
+
+      <div class="grid2">
+        <div class="card mini"><span class="muted small">Sesiones disponibles</span><strong id="uSessions"></strong><span class="small muted" id="uSessionsUntil"></span></div>
+        <div class="card mini"><span class="muted small">Cuota</span><strong id="uPay"></strong><span class="small muted" id="uNext"></span></div>
+      </div>
+
+      <details class="card" open>
+        <summary>💶 Registrar pago</summary>
+        <form id="payForm" class="form">
+          <div class="row3">
+            <label>Importe €<input type="number" step="0.01" name="amount" required></label>
+            <label>Fecha de pago<input type="date" name="paid_on" required></label>
+            <label>Pagado hasta (próximo pago)<input type="date" name="until" required></label>
+          </div>
+          <label class="check"><input type="checkbox" name="withSessions" checked> Añadir sesiones con este pago</label>
+          <div class="row2" id="paySessionsRow">
+            <label>Nº de sesiones<input type="number" name="sessions" value="8" min="1"></label>
+            <label>Válidas desde<input type="date" name="from"></label>
+          </div>
+          <p class="muted small" id="payHint"></p>
+          <button class="btn primary">Guardar pago</button>
+        </form>
+      </details>
+
+      <details class="card">
+        <summary>➕ Añadir sesiones sueltas</summary>
+        <form id="addForm" class="form">
+          <div class="row3">
+            <label>Nº de sesiones<input type="number" name="n" value="8" min="1" required></label>
+            <label>Desde<input type="date" name="from" required></label>
+            <label>Duración
+              <select name="dur">
+                <option value="w1">1 semana</option>
+                <option value="m1" selected>1 mes</option>
+                <option value="m2">2 meses</option>
+                <option value="m3">3 meses</option>
+                <option value="custom">Hasta una fecha…</option>
+              </select></label>
+          </div>
+          <label id="customTo" class="hidden">Caducan el<input type="date" name="to"></label>
+          <p class="muted small" id="addHint"></p>
+          <button class="btn primary">Añadir sesiones</button>
+        </form>
+      </details>
+
+      <h3>Bonos de sesiones</h3>
+      <div id="uPacks" class="list"></div>
+
+      <details class="card">
+        <summary>📋 Datos de la cuota</summary>
+        <form id="memberForm" class="form">
+          <div class="row3">
+            <label>Actividad<input name="activity" list="actList" placeholder="BodyFit, FightCamp…"></label>
+            <label>Grupo<input name="group_days" list="grpList" placeholder="L-M, M-J, L-M-V"></label>
+            <label>Turno<select name="shift"><option value="">—</option><option value="M">Mañana</option><option value="T">Tarde</option></select></label>
+          </div>
+          <div class="row3">
+            <label>Cuota €/mes<input type="number" step="0.01" name="fee"></label>
+            <label>Fecha inicio<input type="date" name="start_date"></label>
+            <label>Próximo pago<input type="date" name="next_payment"></label>
+          </div>
+          <label>Notas<textarea name="notes" rows="2" placeholder="Cargo, horario, observaciones…"></textarea></label>
+          <button class="btn primary">Guardar datos</button>
+        </form>
+        <datalist id="actList"></datalist>
+        <datalist id="grpList"><option>L-M</option><option>M-J</option><option>L-M-V</option><option>L-X</option><option>L-M-X-J-V</option></datalist>
+      </details>
+
+      <h3>Pagos</h3>
+      <div id="uPayments" class="list"></div>
+
       <button class="btn ghost small" id="msgUser">Enviarle un aviso</button>
       <h3>Entradas (<span id="uCount"></span>)</h3>
       <div id="uEntries" class="list"></div>
@@ -146,7 +220,7 @@
     function showErr(m) { var d = document.getElementById('jsErr') || document.body.appendChild(Object.assign(document.createElement('div'), { id: 'jsErr' }));
       d.textContent = 'Error: ' + m; }
   </script>
-  <div class="ver">v4</div>
-  <script type="module" src="js/admin.js?v=4"></script>
+  <div class="ver">v5</div>
+  <script type="module" src="js/admin.js?v=5"></script>
 </body>
 </html>

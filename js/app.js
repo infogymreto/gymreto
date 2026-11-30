@@ -1,4 +1,4 @@
-import { sb, $, esc, nl2br, fmtDate, fmtTime, fmtDateTime, MONTHS, REASONS, toast, renderMonth } from './common.js?v=4';
+import { sb, $, esc, nl2br, fmtDate, fmtTime, fmtDateTime, MONTHS, REASONS, toast, renderMonth } from './common.js?v=5';
 import QRCode from 'https://esm.sh/qrcode@1.5.4';
 
 let me = null;          // perfil
@@ -113,20 +113,23 @@ async function start() {
   $('#app').classList.remove('hidden');
   $('#userName').textContent = me.first_name;
   $('#adminLink').classList.toggle('hidden', !me.is_admin);
-  renderSessions();
   loadHome();
   const now = new Date(); calY = now.getFullYear(); calM = now.getMonth(); selDay = now.getDate();
 }
 
+let status = { sessions: 0 };
 async function refreshMe() {
-  const { data } = await sb.from('profiles').select('*').eq('id', me.id).single();
-  if (data) { me = data; renderSessions(); }
+  const { data } = await sb.rpc('my_status');
+  if (data) { status = data; renderSessions(); }
 }
 
 function renderSessions() {
-  $('#sessionsLeft').textContent = me.sessions;
-  $('#enterBtn').disabled = me.sessions <= 0;
-  $('#enterMsg').textContent = me.sessions <= 0 ? REASONS.sin_sesiones : '';
+  const n = status.sessions || 0;
+  $('#sessionsLeft').textContent = n;
+  $('#sessionsUntil').textContent = n > 0 && status.next_expiry
+    ? `Válidas hasta el ${new Date(status.next_expiry + 'T12:00').toLocaleDateString('es-ES', { day: 'numeric', month: 'long' })}` : '';
+  $('#enterBtn').disabled = n <= 0;
+  $('#enterMsg').textContent = n <= 0 ? REASONS.sin_sesiones : '';
 }
 
 // Navegación

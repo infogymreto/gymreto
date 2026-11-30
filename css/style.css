@@ -124,3 +124,18 @@ body.door #reader { max-width: 520px; margin: 0 auto; border-radius: 16px; overf
   font-size: 1.15rem; cursor: pointer; padding: 6px 8px; color: var(--muted); }
 #jsErr { position: fixed; left: 8px; right: 8px; top: 8px; z-index: 99; background: #7f1d1d; color: #fff; padding: 10px 12px; border-radius: 10px; font-size: .85rem; }
 .ver { position: fixed; right: 6px; bottom: 2px; font-size: .65rem; color: #555; z-index: 1; pointer-events: none; }
+.filters { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin: 14px 0; }
+.filters .search { flex: 1; min-width: 220px; margin: 0; }
+.chips { display: flex; gap: 6px; flex-wrap: wrap; }
+.chip.active { background: var(--accent); border-color: var(--accent); color: #fff; }
+.stats { grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); }
+.stat.red strong { color: #f87171; } .stat.amber strong { color: var(--amber); }
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.card.mini { display: flex; flex-direction: column; gap: 4px; margin: 6px 0; }
+.card.mini strong { font-size: 1.8rem; color: var(--accent); }
+.card.mini .tag { font-size: 1rem; padding: 4px 12px; align-self: flex-start; }
+details.card summary { cursor: pointer; font-weight: 600; }
+details.card[open] summary { margin-bottom: 12px; }
+label.check { flex-direction: row; align-items: center; gap: 8px; color: var(--text); }
+label.check input { width: auto; }
+.row-btns { display: flex; gap: 6px; }

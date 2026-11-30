@@ -1,8 +1,7 @@
-import { sb, $, esc, nl2br, fmtDate, fmtTime, fmtDateTime, MONTHS, toast, renderMonth } from './common.js?v=4';
+import { sb, $, esc, nl2br, fmtDate, fmtTime, fmtDateTime, MONTHS, toast, renderMonth } from './common.js?v=5';
 import QRCode from 'https://esm.sh/qrcode@1.5.4';
 
 let users = [];
-let lastEntry = {};
 let current = null;
 let calY, calM, selDay, monthClasses = [];
 
@@ -24,35 +23,70 @@ document.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => {
 });
 
 // ---------- Usuarios ----------
+const STATUS = {
+  al_dia: ['Al día', 'green'], vence_pronto: ['Vence pronto', 'amber'],
+  vencido: ['Vencido', 'red'], sin_cuota: ['Sin cuota', ''],
+};
+const todayStr = () => { const d = new Date(); return ymd(d); };
+const ymd = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const parse = s => new Date(s + 'T12:00');
+const addDays = (s, n) => { const d = parse(s); d.setDate(d.getDate() + n); return ymd(d); };
+const addMonths = (s, n) => {
+  const d = parse(s), day = d.getDate();
+  d.setDate(1); d.setMonth(d.getMonth() + n);
+  d.setDate(Math.min(day, new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate()));
+  return ymd(d);
+};
+const fd = s => s ? parse(s).toLocaleDateString('es-ES', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '—';
+const euro = n => (Number(n) || 0).toLocaleString('es-ES', { style: 'currency', currency: 'EUR' });
+const badge = st => { const [t, c] = STATUS[st] || STATUS.sin_cuota; return `<span class="tag ${c}">${t}</span>`; };
+let filter = '';
+
 async function loadUsers() {
-  const [{ data: u }, { data: e }] = await Promise.all([
-    sb.from('profiles').select('*').order('created_at', { ascending: false }),
-    sb.from('entries').select('user_id, created_at').order('created_at', { ascending: false }).limit(2000),
+  const monthStart = todayStr().slice(0, 8) + '01';
+  const [{ data: u, error }, { data: e }, { data: pays }] = await Promise.all([
+    sb.rpc('admin_users'),
+    sb.from('entries').select('created_at').gte('created_at', new Date(new Date().setHours(0, 0, 0, 0)).toISOString()),
+    sb.from('payments').select('amount').gte('paid_on', monthStart),
   ]);
+  if (error) return toast(error.message, false);
   users = u || [];
-  lastEntry = {};
-  for (const x of e || []) lastEntry[x.user_id] ||= x.created_at;
-  const today = new Date().toDateString();
-  const todayCount = (e || []).filter(x => new Date(x.created_at).toDateString() === today).length;
+  const count = st => users.filter(x => x.pay_status === st).length;
+  const cobrado = (pays || []).reduce((a, p) => a + Number(p.amount), 0);
   $('#stats').innerHTML = `
-    <div class="card stat"><strong>${users.length}</strong><span>Usuarios</span></div>
-    <div class="card stat"><strong>${todayCount}</strong><span>Entradas hoy</span></div>
-    <div class="card stat"><strong>${users.filter(x => x.sessions <= 0).length}</strong><span>Sin sesiones</span></div>`;
+    <div class="card stat"><strong>${users.length}</strong><span>Clientes</span></div>
+    <div class="card stat"><strong>${(e || []).length}</strong><span>Entradas hoy</span></div>
+    <div class="card stat red"><strong>${count('vencido')}</strong><span>Vencidos</span></div>
+    <div class="card stat amber"><strong>${count('vence_pronto')}</strong><span>Vence pronto</span></div>
+    <div class="card stat"><strong>${euro(cobrado)}</strong><span>Cobrado este mes</span></div>`;
+  $('#actList').innerHTML = [...new Set(users.map(x => x.activity).filter(Boolean))].map(a => `<option>${esc(a)}</option>`).join('');
   drawUsers();
 }
 
 $('#search').oninput = drawUsers;
+document.querySelectorAll('#filterChips [data-f]').forEach(b => b.onclick = () => {
+  filter = b.dataset.f;
+  document.querySelectorAll('#filterChips [data-f]').forEach(x => x.classList.toggle('active', x === b));
+  drawUsers();
+});
+
 function drawUsers() {
   const q = $('#search').value.toLowerCase().trim();
-  const list = users.filter(u => !q || `${u.first_name} ${u.last_name} ${u.phone} ${u.email}`.toLowerCase().includes(q));
+  const order = { vencido: 0, vence_pronto: 1, al_dia: 2, sin_cuota: 3 };
+  const list = users
+    .filter(u => !q || `${u.first_name} ${u.last_name} ${u.phone} ${u.email} ${u.activity} ${u.group_days}`.toLowerCase().includes(q))
+    .filter(u => !filter || (filter === 'sin_sesiones' ? u.sessions <= 0 : u.pay_status === filter))
+    .sort((a, b) => (order[a.pay_status] - order[b.pay_status]) || `${a.first_name}${a.last_name}`.localeCompare(`${b.first_name}${b.last_name}`));
   $('#usersTable tbody').innerHTML = list.map(u => `<tr data-id="${u.id}">
     <td><b>${esc(u.first_name)} ${esc(u.last_name)}</b>${u.is_admin ? ' <span class="tag">jefe</span>' : ''}</td>
-    <td><a href="tel:${esc(u.phone)}">${esc(u.phone)}</a></td>
-    <td class="small">${esc(u.email)}</td>
-    <td><span class="tag ${u.sessions <= 0 ? 'red' : u.sessions <= 2 ? 'amber' : 'green'}">${u.sessions}</span></td>
-    <td class="small muted">${lastEntry[u.id] ? fmtDateTime(lastEntry[u.id]) : '—'}</td>
-    <td><button class="btn small ghost">Ver</button></td></tr>`).join('')
-    || '<tr><td colspan="6" class="muted">Sin resultados</td></tr>';
+    <td><a href="tel:${esc(u.phone)}" onclick="event.stopPropagation()">${esc(u.phone)}</a></td>
+    <td class="small">${esc(u.activity) || '—'}${u.group_days ? ` · ${esc(u.group_days)}` : ''}${u.shift ? ` · ${esc(u.shift)}` : ''}</td>
+    <td>${u.fee ? euro(u.fee) : '—'}</td>
+    <td><span class="tag ${u.sessions <= 0 ? 'red' : u.sessions <= 2 ? 'amber' : 'green'}">${u.sessions}</span>
+      ${u.sessions_until ? `<span class="small muted"> hasta ${fd(u.sessions_until)}</span>` : ''}</td>
+    <td class="small">${fd(u.next_payment)}</td>
+    <td>${badge(u.pay_status)}</td></tr>`).join('')
+    || '<tr><td colspan="7" class="muted">Sin resultados</td></tr>';
   $('#usersTable tbody').querySelectorAll('tr[data-id]').forEach(tr => tr.onclick = () => openUser(tr.dataset.id));
 }
 
@@ -60,29 +94,134 @@ async function openUser(id) {
   current = users.find(u => u.id === id);
   $('#uName').textContent = `${current.first_name} ${current.last_name}`;
   $('#uContact').textContent = `${current.phone} · ${current.email} · alta ${fmtDate(current.created_at)}`;
+  // Formularios con valores por defecto
+  const pf = $('#payForm'), base = current.next_payment || todayStr();
+  pf.amount.value = current.fee || '';
+  pf.paid_on.value = todayStr();
+  pf.until.value = addMonths(base, 1);
+  pf.from.value = current.next_payment && current.next_payment > todayStr() ? current.next_payment : todayStr();
+  const af = $('#addForm'); af.from.value = todayStr(); af.dur.value = 'm1'; af.to.value = '';
+  const mf = $('#memberForm');
+  for (const k of ['activity', 'group_days', 'shift', 'fee', 'start_date', 'next_payment', 'notes']) mf[k].value = current[k] ?? '';
+  payHint(); addHint();
+  renderUserHead();
+  $('#userDlg').showModal();
+  loadUserDetail();
+}
+
+function renderUserHead() {
   $('#uSessions').textContent = current.sessions;
-  const [{ data: ent }, { data: bk }] = await Promise.all([
+  $('#uSessionsUntil').textContent = current.sessions_until ? `hasta ${fd(current.sessions_until)}` : '';
+  $('#uPay').innerHTML = badge(current.pay_status);
+  $('#uNext').textContent = `${current.fee ? euro(current.fee) + ' · ' : ''}próximo pago ${fd(current.next_payment)}`;
+}
+
+async function refreshCurrent() {
+  const { data } = await sb.rpc('admin_users');
+  users = data || users;
+  current = users.find(u => u.id === current.id) || current;
+  renderUserHead(); drawUsers(); loadUserDetail();
+}
+
+async function loadUserDetail() {
+  const id = current.id;
+  const [{ data: ent }, { data: bk }, { data: packs }, { data: pays }] = await Promise.all([
     sb.from('entries').select('*').eq('user_id', id).order('created_at', { ascending: false }).limit(200),
     sb.from('bookings').select('classes(title, starts_at)').eq('user_id', id),
+    sb.from('session_packs').select('*').eq('user_id', id).order('expires_on', { ascending: false }),
+    sb.from('payments').select('*').eq('user_id', id).order('paid_on', { ascending: false }),
   ]);
+  const t = todayStr();
+  $('#uPacks').innerHTML = (packs || []).map(p => {
+    const st = p.expires_on < t ? ['Caducado', 'red'] : p.starts_on > t ? ['Empieza pronto', ''] : p.remaining <= 0 ? ['Gastado', ''] : ['Activo', 'green'];
+    return `<div class="item"><div><b>${p.remaining}</b> de ${p.amount} sesiones <span class="tag ${st[1]}">${st[0]}</span>
+      <div class="small muted">del ${fd(p.starts_on)} al ${fd(p.expires_on)}</div></div>
+      <div class="row-btns"><button class="btn small ghost" data-minus="${p.id}" ${p.remaining <= 0 ? 'disabled' : ''}>−1</button>
+      <button class="btn small danger" data-delpack="${p.id}">Borrar</button></div></div>`;
+  }).join('') || '<p class="muted">Sin bonos. Añade sesiones arriba.</p>';
+  $('#uPacks').querySelectorAll('[data-minus]').forEach(b => b.onclick = async () => {
+    const p = packs.find(x => x.id == b.dataset.minus);
+    await sb.from('session_packs').update({ remaining: Math.max(0, p.remaining - 1) }).eq('id', p.id);
+    refreshCurrent();
+  });
+  $('#uPacks').querySelectorAll('[data-delpack]').forEach(b => b.onclick = async () => {
+    if (b.dataset.confirm !== '1') { b.dataset.confirm = '1'; b.textContent = '¿Seguro?'; return; }
+    await sb.from('session_packs').delete().eq('id', +b.dataset.delpack);
+    refreshCurrent();
+  });
+  $('#uPayments').innerHTML = (pays || []).map(p => `<div class="item"><div><b>${euro(p.amount)}</b>
+      <span class="muted small">pagado el ${fd(p.paid_on)}${p.period_to ? ` · hasta ${fd(p.period_to)}` : ''}</span></div>
+      <button class="btn small danger" data-delpay="${p.id}">Borrar</button></div>`).join('') || '<p class="muted">Sin pagos registrados.</p>';
+  $('#uPayments').querySelectorAll('[data-delpay]').forEach(b => b.onclick = async () => {
+    if (b.dataset.confirm !== '1') { b.dataset.confirm = '1'; b.textContent = '¿Seguro?'; return; }
+    await sb.from('payments').delete().eq('id', +b.dataset.delpay);
+    loadUserDetail();
+  });
   $('#uCount').textContent = ent?.length || 0;
   $('#uEntries').innerHTML = (ent || []).map(x => `<div class="item"><span>${fmtDateTime(x.created_at)}</span><span class="muted small">${esc(x.door)}</span></div>`).join('') || '<p class="muted">Todavía no ha entrado.</p>';
   const b = (bk || []).map(x => x.classes).filter(Boolean).sort((a, c) => new Date(c.starts_at) - new Date(a.starts_at));
   $('#uBookings').innerHTML = b.map(c => `<div class="item"><b>${esc(c.title)}</b><span class="muted small">${fmtDateTime(c.starts_at)}</span></div>`).join('') || '<p class="muted">Ninguna.</p>';
-  $('#userDlg').showModal();
 }
 $('#closeDlg').onclick = () => $('#userDlg').close();
 
+// Registrar pago
+function payHint() {
+  const f = $('#payForm');
+  $('#paySessionsRow').classList.toggle('hidden', !f.withSessions.checked);
+  $('#payHint').textContent = f.until.value
+    ? `Próximo pago: ${fd(f.until.value)}.` + (f.withSessions.checked && f.from.value
+      ? ` Las ${f.sessions.value || 0} sesiones valen del ${fd(f.from.value)} al ${fd(addDays(f.until.value, -1))}.` : '')
+    : '';
+}
+$('#payForm').addEventListener('input', payHint);
+$('#payForm').onsubmit = async e => {
+  e.preventDefault();
+  const f = e.target;
+  const { error } = await sb.rpc('record_payment', {
+    p_user: current.id, p_amount: +f.amount.value || 0, p_paid_on: f.paid_on.value, p_period_to: f.until.value,
+    p_sessions: f.withSessions.checked ? (+f.sessions.value || 0) : 0, p_sessions_from: f.from.value || f.paid_on.value, p_note: '',
+  });
+  if (error) return toast(error.message, false);
+  toast('Pago registrado');
+  await refreshCurrent();
+  f.until.value = addMonths(current.next_payment || todayStr(), 1);
+  f.from.value = current.next_payment || todayStr();
+  payHint();
+};
+
+// Añadir sesiones sueltas
+function addTo() {
+  const f = $('#addForm'), from = f.from.value;
+  if (!from) return '';
+  return { w1: addDays(from, 6), m1: addDays(addMonths(from, 1), -1), m2: addDays(addMonths(from, 2), -1),
+    m3: addDays(addMonths(from, 3), -1), custom: f.to.value }[f.dur.value];
+}
+function addHint() {
+  const f = $('#addForm'), to = addTo();
+  $('#customTo').classList.toggle('hidden', f.dur.value !== 'custom');
+  $('#addHint').textContent = to ? `Valen del ${fd(f.from.value)} al ${fd(to)}. Si no las usa, caducan.` : '';
+}
+$('#addForm').addEventListener('input', addHint);
 $('#addForm').onsubmit = async e => {
   e.preventDefault();
-  const n = parseInt(new FormData(e.target).get('n'), 10);
-  if (!n) return;
-  const { data, error } = await sb.rpc('add_sessions', { p_user: current.id, p_amount: n });
+  const f = e.target, n = parseInt(f.n.value, 10), to = addTo();
+  if (!n || n <= 0 || !to) return toast('Revisa el número y las fechas', false);
+  const { error } = await sb.rpc('add_sessions', { p_user: current.id, p_amount: n, p_from: f.from.value, p_to: to });
+  if (error) return toast(error.message.includes('fechas') ? 'La fecha final es anterior a la inicial' : error.message, false);
+  toast(`+${n} sesiones`);
+  refreshCurrent();
+};
+
+// Datos de la cuota
+$('#memberForm').onsubmit = async e => {
+  e.preventDefault();
+  const f = e.target;
+  const row = { activity: f.activity.value.trim(), group_days: f.group_days.value.trim(), shift: f.shift.value,
+    fee: +f.fee.value || 0, start_date: f.start_date.value || null, next_payment: f.next_payment.value || null, notes: f.notes.value.trim() };
+  const { error } = await sb.from('profiles').update(row).eq('id', current.id);
   if (error) return toast(error.message, false);
-  current.sessions = data;
-  $('#uSessions').textContent = data;
-  toast(n > 0 ? `+${n} sesiones` : `${n} sesiones`);
-  drawUsers();
+  toast('Datos guardados');
+  refreshCurrent();
 };
 
 $('#msgUser').onclick = () => {
