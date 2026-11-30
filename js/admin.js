@@ -1,4 +1,4 @@
-import { sb, $, esc, nl2br, fmtDate, fmtTime, fmtDateTime, MONTHS, toast, renderMonth } from './common.js?v=6';
+import { sb, $, esc, nl2br, fmtDate, fmtTime, fmtDateTime, MONTHS, toast, renderMonth } from './common.js?v=7';
 import QRCode from 'https://esm.sh/qrcode@1.5.4';
 
 let users = [];
@@ -13,7 +13,7 @@ if (!prof?.is_admin) {
 } else {
   $('#panel').classList.remove('hidden');
   const now = new Date(); calY = now.getFullYear(); calM = now.getMonth(); selDay = now.getDate();
-  loadUsers();
+  setTimeout(loadUsers, 0); // después de cargar todo el archivo
 }
 
 document.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => {
