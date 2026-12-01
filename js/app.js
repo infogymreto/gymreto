@@ -1,4 +1,4 @@
-import { sb, $, esc, nl2br, fmtDate, fmtTime, fmtDateTime, MONTHS, REASONS, toast, renderMonth } from './common.js?v=10';
+import { sb, $, esc, nl2br, fmtDate, fmtTime, fmtDateTime, MONTHS, REASONS, toast, renderMonth } from './common.js?v=11';
 import QRCode from 'https://esm.sh/qrcode@1.5.4';
 
 let me = null;          // perfil
@@ -90,6 +90,7 @@ function showAuth() {
   me = null;
   $('#app').classList.add('hidden');
   $('#auth').classList.remove('hidden');
+  document.body.classList.remove('in-app');
 }
 
 // ---------------- App ----------------
@@ -111,6 +112,7 @@ async function start() {
   }
   $('#auth').classList.add('hidden');
   $('#app').classList.remove('hidden');
+  document.body.classList.add('in-app');
   $('#userName').textContent = me.first_name;
   $('#adminLink').classList.toggle('hidden', !me.is_admin);
   loadHome();
@@ -275,3 +277,32 @@ async function loadPage(slug) {
 document.addEventListener('visibilitychange', () => { if (!document.hidden && me) refreshMe(); });
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+
+// ---------------- Instalar la app ----------------
+const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+let installEvt = null;
+const showInstall = hint => {
+  if (standalone || localStorage.getItem('install_closed') === '1') return;
+  if (hint) $('#installHint').textContent = hint;
+  $('#installBar').classList.remove('hidden');
+  document.body.classList.add('has-install');
+};
+const hideInstall = () => { $('#installBar').classList.add('hidden'); document.body.classList.remove('has-install'); };
+window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; showInstall(); });
+window.addEventListener('appinstalled', () => { hideInstall(); toast('¡GymReto instalada!'); });
+if (isIOS && !standalone) showInstall('Pulsa Instalar y te explicamos cómo en 3 pasos.');
+$('#installBtn').onclick = async () => {
+  if (installEvt) {
+    installEvt.prompt();
+    const { outcome } = await installEvt.userChoice;
+    installEvt = null;
+    if (outcome === 'accepted') hideInstall();
+  } else if (isIOS) {
+    $('#iosDlg').showModal();
+  } else {
+    toast('Abre el menú ⋮ del navegador y pulsa "Instalar app" o "Añadir a pantalla de inicio".');
+  }
+};
+$('#iosClose').onclick = () => $('#iosDlg').close();
+$('#installClose').onclick = () => { localStorage.setItem('install_closed', '1'); hideInstall(); };

@@ -7,8 +7,12 @@
   <title>GymReto</title>
   <link rel="manifest" href="manifest.json">
   <link rel="icon" href="icon.svg">
-  <link rel="apple-touch-icon" href="icon.svg">
-  <link rel="stylesheet" href="css/style.css?v=10">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black">
+  <meta name="apple-mobile-web-app-title" content="GymReto">
+  <link rel="stylesheet" href="css/style.css?v=11">
 </head>
 <body>
   <!-- Acceso / registro -->
@@ -104,13 +108,33 @@
     </nav>
   </section>
 
+  <!-- Instalar la app -->
+  <div id="installBar" class="install hidden">
+    <img src="icon-192.png" alt="">
+    <div class="install-text"><b>Instala GymReto</b><span id="installHint">Tenla en tu pantalla de inicio, como una app.</span></div>
+    <button id="installBtn" class="btn primary small">Instalar</button>
+    <button id="installClose" class="install-x" aria-label="Cerrar">✕</button>
+  </div>
+  <dialog id="iosDlg">
+    <div class="dlg-body">
+      <button class="close" id="iosClose">✕</button>
+      <h2>Instalar en iPhone</h2>
+      <ol class="steps">
+        <li>Abre esta página en <b>Safari</b>.</li>
+        <li>Pulsa el botón <b>Compartir</b> <span class="ios-share">⎋</span> (el cuadrado con la flecha hacia arriba, abajo en la pantalla).</li>
+        <li>Baja y pulsa <b>“Añadir a pantalla de inicio”</b>.</li>
+        <li>Pulsa <b>Añadir</b>. ¡Ya tienes GymReto con su icono!</li>
+      </ol>
+    </div>
+  </dialog>
+
   <script>
     window.addEventListener('error', e => showErr(e.message));
     window.addEventListener('unhandledrejection', e => showErr(e.reason && (e.reason.message || e.reason)));
     function showErr(m) { var d = document.getElementById('jsErr') || document.body.appendChild(Object.assign(document.createElement('div'), { id: 'jsErr' }));
       d.textContent = 'Error: ' + m; }
   </script>
-  <div class="ver">v10</div>
-  <script type="module" src="js/app.js?v=10"></script>
+  <div class="ver">v11</div>
+  <script type="module" src="js/app.js?v=11"></script>
 </body>
 </html>
