@@ -493,7 +493,7 @@ exception when others then
 end $$;
 
 -- =====================================================================
--- Avisos también por correo (Brevo, gratis hasta 300 correos al día)
+-- Avisos también por correo (Resend o Brevo)
 -- =====================================================================
 do $$ begin
   create extension if not exists pg_net;
@@ -513,19 +513,34 @@ returns text language sql stable security definer set search_path = public as $$
 $$;
 revoke all on function public.setting(text) from public, anon, authenticated;
 
--- Envía un correo con Brevo (si está configurado)
+-- Envía un correo con Resend o Brevo (el que esté configurado)
 create or replace function public.send_email(p_to text, p_name text, p_subject text, p_text text, p_image text default null)
 returns boolean language plpgsql security definer set search_path = public as $$
-declare v_key text := setting('brevo_api_key'); v_from text := setting('email_from');
+declare v_key text := setting('brevo_api_key'); v_resend text := setting('resend_api_key');
+        v_from text := setting('email_from');
+        v_name text := coalesce(nullif(setting('email_from_name'), ''), 'GymReto');
         v_html text;
 begin
-  if coalesce(v_key, '') = '' or coalesce(v_from, '') = '' or coalesce(p_to, '') = '' then return false; end if;
+  if (coalesce(v_key, '') = '' and coalesce(v_resend, '') = '') or coalesce(v_from, '') = '' or coalesce(p_to, '') = '' then return false; end if;
   v_html := '<div style="font-family:Arial,sans-serif;max-width:520px;margin:auto;background:#0a0a0a;color:#f5f5f5;padding:24px;border-radius:14px">'
     || '<h2 style="color:#ffc400;margin:0 0 12px">' || replace(replace(p_subject, '<', '&lt;'), '>', '&gt;') || '</h2>'
     || coalesce('<img src="' || p_image || '" style="max-width:100%;border-radius:10px;margin-bottom:12px">', '')
     || '<p style="font-size:16px;line-height:1.5">' || replace(replace(replace(p_text, '<', '&lt;'), '>', '&gt;'), E'\n', '<br>') || '</p>'
     || coalesce('<p><a href="' || nullif(setting('app_url'), '') || '" style="display:inline-block;background:#ffc400;color:#0a0a0a;padding:12px 18px;border-radius:10px;text-decoration:none;font-weight:bold">Abrir GymReto</a></p>', '')
     || '<p style="color:#888;font-size:12px;margin-top:24px">GymReto</p></div>';
+  -- Resend (si hay clave de Resend)
+  if coalesce(v_resend, '') <> '' then
+    perform net.http_post(
+      url := 'https://api.resend.com/emails',
+      headers := jsonb_build_object('Authorization', 'Bearer ' || v_resend, 'Content-Type', 'application/json'),
+      body := jsonb_build_object(
+        'from', v_name || ' <' || v_from || '>',
+        'to', jsonb_build_array(p_to),
+        'subject', p_subject,
+        'html', v_html));
+    return true;
+  end if;
+  -- Brevo
   perform net.http_post(
     url := 'https://api.brevo.com/v3/smtp/email',
     headers := jsonb_build_object('api-key', v_key, 'Content-Type', 'application/json', 'accept', 'application/json'),
