@@ -7,7 +7,7 @@
   <title>GymReto · Panel del jefe</title>
   <link rel="icon" href="favicon.png">
   <link rel="apple-touch-icon" href="apple-touch-icon.png">
-  <link rel="stylesheet" href="css/style.css?v=18">
+  <link rel="stylesheet" href="css/style.css?v=19">
 </head>
 <body class="admin">
   <div id="denied" class="screen hidden">
@@ -136,6 +136,12 @@
           <canvas id="appQr"></canvas>
           <p class="small"><a id="appUrl" target="_blank"></a></p>
         </div>
+        <div class="card">
+          <h3>Conexión con la base de datos</h3>
+          <p class="muted small">Comprueba el camino directo y el de reserva (Netlify) que se usa si hay bloqueos.</p>
+          <button class="btn ghost small" id="testConn">Comprobar conexión</button>
+          <div id="connResult" class="list"></div>
+        </div>
         <h3>Últimas entradas</h3>
         <div id="lastEntries" class="list"></div>
       </div>
@@ -233,8 +239,8 @@
     function showErr(m) { var d = document.getElementById('jsErr') || document.body.appendChild(Object.assign(document.createElement('div'), { id: 'jsErr' }));
       d.textContent = 'Error: ' + m; }
   </script>
-  <div class="ver">v18</div>
+  <div class="ver">v19</div>
   <script src="vendor/supabase.js"></script>
-  <script type="module" src="js/admin.js?v=18"></script>
+  <script type="module" src="js/admin.js?v=19"></script>
 </body>
 </html>

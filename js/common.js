@@ -1,4 +1,4 @@
-import { SUPABASE_URL, SUPABASE_ANON_KEY, SUPABASE_FALLBACKS } from './config.js?v=18';
+import { SUPABASE_URL, SUPABASE_ANON_KEY, SUPABASE_FALLBACKS } from './config.js?v=19';
 import qrcode from '../vendor/qrcode.mjs';
 
 // ---------- Conexión con reserva ----------
@@ -39,6 +39,18 @@ async function fetchWithFallback(input, init = {}) {
   }
   connection.offline = true;
   throw lastErr;
+}
+
+// Comprueba cada camino a la base de datos (directo y reservas)
+export async function testBases() {
+  return Promise.all(BASES.map(async (b, i) => {
+    const t0 = performance.now();
+    try {
+      const ctrl = new AbortController(); setTimeout(() => ctrl.abort(), 8000);
+      const r = await fetch(b + '/auth/v1/health', { headers: { apikey: SUPABASE_ANON_KEY }, signal: ctrl.signal });
+      return { url: b, main: i === 0, ok: r.ok, ms: Math.round(performance.now() - t0), status: r.status };
+    } catch (e) { return { url: b, main: i === 0, ok: false, error: String(e.message || e) }; }
+  }));
 }
 
 export const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, { global: { fetch: fetchWithFallback } });

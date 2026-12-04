@@ -7,4 +7,4 @@ export const GYM_NAME = 'GymReto';
 
 // Direcciones de reserva para llegar a la base de datos si la directa está bloqueada
 // (por ejemplo durante los partidos de fútbol). Ej.: 'https://gymreto.netlify.app/sb'
-export const SUPABASE_FALLBACKS = [];
+export const SUPABASE_FALLBACKS = ['https://gymretoapp.netlify.app/sb'];

@@ -1,4 +1,4 @@
-import { sb, $, esc, nl2br, fmtDate, fmtTime, fmtDateTime, MONTHS, toast, renderMonth, drawQR } from './common.js?v=18';
+import { sb, $, esc, nl2br, fmtDate, fmtTime, fmtDateTime, MONTHS, toast, renderMonth, drawQR, testBases } from './common.js?v=19';
 
 let users = [];
 let current = null;
@@ -554,4 +554,12 @@ $('#doorForm').onsubmit = async e => {
   const { error } = await sb.from('door_keys').insert({ key, name: e.target.name.value.trim() });
   if (error) return toast(error.message, false);
   e.target.reset(); loadDoor();
+};
+
+$('#testConn').onclick = async () => {
+  $('#connResult').innerHTML = '<p class="muted">Comprobando…</p>';
+  const res = await testBases();
+  $('#connResult').innerHTML = res.map(r => `<div class="item"><div><b>${r.main ? 'Directa (Supabase)' : 'Reserva'}</b>
+    <div class="small muted">${esc(r.url)}</div></div>
+    <span class="tag ${r.ok ? 'green' : 'red'}">${r.ok ? `OK · ${r.ms} ms` : 'Falla' + (r.status ? ` (${r.status})` : '')}</span></div>`).join('');
 };
