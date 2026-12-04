@@ -292,3 +292,10 @@ button.card.stat:hover { border-color: var(--accent); }
 
 .lock-bar { background: rgba(229,57,53,.12); border: 1px solid var(--red, #e53935); color: #fff; border-radius: 12px; padding: 10px 12px; margin-bottom: 12px; font-size: 14px; }
 .btn.locked { background: #2a2a2a; color: #aaa; border: 1px solid #444; }
+
+.done { text-align: center; }
+.done h2 { color: var(--accent); margin: 4px 0 10px; }
+.done p { margin: 8px 0; line-height: 1.5; }
+.done .btn { width: 100%; margin-top: 10px; }
+.done-icon { font-size: 52px; }
+.install-link { display: block; margin: 18px auto 0; }

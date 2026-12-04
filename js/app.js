@@ -1,4 +1,4 @@
-import { sb, $, esc, nl2br, fmtDate, fmtTime, fmtDateTime, MONTHS, REASONS, toast, drawQR, qrSig, connection, watchUpdates } from './common.js?v=22';
+import { sb, $, esc, nl2br, fmtDate, fmtTime, fmtDateTime, MONTHS, REASONS, toast, drawQR, qrSig, connection, watchUpdates } from './common.js?v=23';
 
 let me = null;          // perfil
 let calY, calM, selDay; // calendario
@@ -11,6 +11,8 @@ document.querySelectorAll('[data-auth]').forEach(b => b.onclick = () => {
   $('#loginForm').classList.toggle('hidden', b.dataset.auth !== 'login');
   $('#registerForm').classList.toggle('hidden', b.dataset.auth !== 'register');
   $('#authMsg').classList.add('hidden');
+  $('#signupDone').classList.add('hidden');
+  $('.tabs-inline').classList.remove('hidden');
 });
 
 function authMsg(html) { const m = $('#authMsg'); m.innerHTML = html; m.classList.remove('hidden'); }
@@ -46,6 +48,9 @@ document.querySelectorAll('input[type=password]').forEach(inp => {
 $('#registerForm').onsubmit = async e => {
   e.preventDefault();
   const f = new FormData(e.target);
+  const btn = e.target.querySelector('[type=submit]');
+  btn.disabled = true; btn.textContent = 'Creando cuenta…';
+  $('#authMsg').classList.add('hidden');
   const { data, error } = await sb.auth.signUp({
     email: f.get('email'),
     password: f.get('password'),
@@ -54,8 +59,33 @@ $('#registerForm').onsubmit = async e => {
       data: { first_name: f.get('first_name').trim(), last_name: f.get('last_name').trim(), phone: f.get('phone').trim() },
     },
   });
-  if (error) return authMsg(esc(error.message));
-  if (!data.session) authMsg(`<b>¡Casi listo!</b><br>Te hemos enviado un correo a <b>${esc(f.get('email'))}</b>. Pulsa el enlace para confirmar tu cuenta y después entra.`);
+  btn.disabled = false; btn.textContent = 'Crear cuenta';
+  if (error) {
+    const m = /already|registered/i.test(error.message) ? 'Ese correo ya tiene cuenta. Ve a <b>Entrar</b> o pulsa "He olvidado mi contraseña".'
+      : /password/i.test(error.message) ? 'La contraseña tiene que tener al menos 6 caracteres.' : esc(error.message);
+    authMsg(m); $('#authMsg').scrollIntoView({ behavior: 'smooth', block: 'center' }); return;
+  }
+  if (!data.session) showSignupDone(f.get('email').trim());
+};
+
+function showSignupDone(email) {
+  $('#doneEmail').textContent = email;
+  $('#signupDone').dataset.email = email;
+  ['#registerForm', '#loginForm', '#authMsg', '.tabs-inline'].forEach(q => $(q).classList.add('hidden'));
+  $('#signupDone').classList.remove('hidden');
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+$('#doneLogin').onclick = () => {
+  $('#loginForm [name=email]').value = $('#signupDone').dataset.email || '';
+  document.querySelector('[data-auth="login"]').click();
+  $('#loginForm [name=password]').focus();
+};
+$('#doneResend').onclick = async e => {
+  const b = e.currentTarget; b.disabled = true;
+  const { error } = await sb.auth.resend({ type: 'signup', email: $('#signupDone').dataset.email,
+    options: { emailRedirectTo: location.origin + location.pathname } });
+  toast(error ? 'Espera un minuto y vuelve a intentarlo.' : 'Correo enviado otra vez.', !error);
+  setTimeout(() => { b.disabled = false; }, 30000);
 };
 
 $('#forgot').onclick = async () => {
@@ -388,20 +418,25 @@ const showInstall = hint => {
 };
 const hideInstall = () => { $('#installBar').classList.add('hidden'); document.body.classList.remove('has-install'); };
 window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; showInstall(); });
-window.addEventListener('appinstalled', () => { hideInstall(); toast('¡GymReto instalada!'); });
+window.addEventListener('appinstalled', () => { hideInstall(); ['#installChip', '#installLink'].forEach(q => $(q).classList.add('hidden')); toast('¡GymReto instalada!'); });
 if (isIOS && !standalone) showInstall('Pulsa Instalar y te explicamos cómo en 3 pasos.');
-$('#installBtn').onclick = async () => {
+// Botones fijos para instalar más tarde (si la app no está ya instalada)
+if (!standalone) ['#installChip', '#installLink'].forEach(q => $(q).classList.remove('hidden'));
+const doInstall = async () => {
   if (installEvt) {
     installEvt.prompt();
     const { outcome } = await installEvt.userChoice;
     installEvt = null;
-    if (outcome === 'accepted') hideInstall();
+    if (outcome === 'accepted') { hideInstall(); ['#installChip', '#installLink'].forEach(q => $(q).classList.add('hidden')); }
   } else if (isIOS) {
     $('#iosDlg').showModal();
   } else {
     toast('Abre el menú ⋮ del navegador y pulsa "Instalar app" o "Añadir a pantalla de inicio".');
   }
 };
+$('#installBtn').onclick = doInstall;
+$('#installChip').onclick = doInstall;
+$('#installLink').onclick = doInstall;
 $('#iosClose').onclick = () => $('#iosDlg').close();
 $('#installClose').onclick = () => { localStorage.setItem('install_closed', '1'); hideInstall(); };
 

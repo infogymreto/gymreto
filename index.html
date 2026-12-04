@@ -12,7 +12,7 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
   <meta name="apple-mobile-web-app-title" content="GymReto">
-  <link rel="stylesheet" href="css/style.css?v=22">
+  <link rel="stylesheet" href="css/style.css?v=23">
 </head>
 <body>
   <!-- Acceso / registro -->
@@ -40,6 +40,16 @@
       <p class="muted small">Te enviaremos un correo para confirmar tu cuenta.</p>
     </form>
     <div id="authMsg" class="card msg hidden"></div>
+    <div id="signupDone" class="card done hidden">
+      <div class="done-icon">✉️</div>
+      <h2>¡Cuenta creada!</h2>
+      <p>Te hemos enviado un correo a <b id="doneEmail"></b>.</p>
+      <p>Ábrelo y pulsa <b>Confirmar mi correo</b>. Después vuelve aquí y entra con tu correo y contraseña.</p>
+      <p class="muted small">¿No te llega? Mira en la carpeta de spam o promociones.</p>
+      <button id="doneLogin" class="btn primary" type="button">Ya lo he confirmado, entrar</button>
+      <button id="doneResend" class="btn" type="button">Reenviar el correo</button>
+    </div>
+    <button id="installLink" class="link install-link hidden" type="button">📲 Instalar la app en el móvil</button>
   </section>
 
   <!-- App -->
@@ -49,6 +59,7 @@
       <strong>GymReto</strong>
       <span class="spacer"></span>
       <a id="adminLink" class="chip hidden" href="admin.html">Panel jefe</a>
+      <button id="installChip" class="chip hidden" type="button">📲 Instalar</button>
       <button id="logout" class="chip">Salir</button>
     </header>
 
@@ -150,8 +161,8 @@
     function showErr(m) { var d = document.getElementById('jsErr') || document.body.appendChild(Object.assign(document.createElement('div'), { id: 'jsErr' }));
       d.textContent = 'Error: ' + m; }
   </script>
-  <div class="ver">v22</div>
+  <div class="ver">v23</div>
   <script src="vendor/supabase.js"></script>
-  <script type="module" src="js/app.js?v=22"></script>
+  <script type="module" src="js/app.js?v=23"></script>
 </body>
 </html>
