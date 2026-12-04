@@ -7,7 +7,7 @@
   <title>GymReto · Lector de puerta</title>
   <link rel="icon" href="favicon.png">
   <link rel="apple-touch-icon" href="apple-touch-icon.png">
-  <link rel="stylesheet" href="css/style.css?v=16">
+  <link rel="stylesheet" href="css/style.css?v=17">
 </head>
 <body class="door">
   <div id="setup" class="screen hidden">
@@ -20,8 +20,10 @@
   <div id="scanner" class="hidden">
     <header class="top"><img src="helmet.png" alt=""><strong id="doorName">Lector</strong><span class="spacer"></span>
       <button id="settingsBtn" class="chip">⚙</button></header>
-    <p class="center muted">Enseña tu QR a la cámara</p>
+    <div class="kiosk-head"><div class="kiosk-title">Enseña tu QR a la cámara</div><div id="clock" class="kiosk-clock"></div></div>
     <div id="reader"></div>
+    <div id="camErr" class="card msg hidden"></div>
+    <p class="center muted small">Abre la app GymReto, pulsa <b>ENTRAR</b> y acerca el código.</p>
     <div id="result" class="result hidden"><div class="big" id="resIcon"></div><h1 id="resTitle"></h1><p id="resText"></p></div>
   </div>
 
@@ -50,7 +52,7 @@
     function showErr(m) { var d = document.getElementById('jsErr') || document.body.appendChild(Object.assign(document.createElement('div'), { id: 'jsErr' }));
       d.textContent = 'Error: ' + m; }
   </script>
-  <div class="ver">v16</div>
-  <script type="module" src="js/puerta.js?v=16"></script>
+  <div class="ver">v17</div>
+  <script type="module" src="js/puerta.js?v=17"></script>
 </body>
 </html>
