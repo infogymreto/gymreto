@@ -1,4 +1,4 @@
-import { SUPABASE_URL, SUPABASE_ANON_KEY, SUPABASE_FALLBACKS } from './config.js?v=21';
+import { SUPABASE_URL, SUPABASE_ANON_KEY, SUPABASE_FALLBACKS } from './config.js?v=22';
 import qrcode from '../vendor/qrcode.mjs';
 
 // ---------- Conexión con reserva ----------
@@ -101,6 +101,9 @@ export function toast(msg, ok = true) {
 
 export const REASONS = {
   sin_sesiones: 'No te quedan sesiones. Pide más en recepción.',
+  sin_sesiones_clase: 'No tienes sesiones activas. Pasa por recepción para renovar y podrás reservar.',
+  caducan_antes: 'Tus sesiones caducan antes de esta clase. Renueva en recepción para reservarla.',
+  max_reservas: 'Ya tienes tantas reservas como sesiones. Cuando uses alguna podrás reservar más.',
   completa: 'La clase está completa.',
   ya_empezo: 'La clase ya ha empezado.',
   no_existe: 'La clase ya no existe.',

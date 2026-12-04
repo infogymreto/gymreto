@@ -1,4 +1,4 @@
-import { sb, $, esc, REASONS, qrSig, watchUpdates } from './common.js?v=21';
+import { sb, $, esc, REASONS, qrSig, watchUpdates } from './common.js?v=22';
 
 // La llave llega en el enlace (#k=...) y se guarda en este aparato
 const m = location.hash.match(/k=([a-f0-9]+)/);

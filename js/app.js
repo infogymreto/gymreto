@@ -1,4 +1,4 @@
-import { sb, $, esc, nl2br, fmtDate, fmtTime, fmtDateTime, MONTHS, REASONS, toast, drawQR, qrSig, connection, watchUpdates } from './common.js?v=21';
+import { sb, $, esc, nl2br, fmtDate, fmtTime, fmtDateTime, MONTHS, REASONS, toast, drawQR, qrSig, connection, watchUpdates } from './common.js?v=22';
 
 let me = null;          // perfil
 let calY, calM, selDay; // calendario
@@ -322,6 +322,8 @@ function classCard(c) {
   const action = past ? '<span class="state muted">Finalizada</span>'
     : c.mine ? `<span class="state ok">✓ Apuntado</span><button class="link small" data-cancel="${c.id}">Cancelar</button>`
     : full ? '<span class="state full">Completa</span>'
+    : (status.sessions || 0) <= 0 ? `<button class="btn small locked" data-locked="sin_sesiones_clase">🔒 Sin sesiones</button>`
+    : status.valid_until && dayKey(start) > status.valid_until ? `<button class="btn small locked" data-locked="caducan_antes">🔒 Renovar</button>`
     : `<button class="btn small primary" data-book="${c.id}">Apuntarme</button>`;
   return `<div class="ccard${c.mine ? ' mine' : ''}${past ? ' past' : ''}${full && !c.mine ? ' full' : ''}">
     <div class="ctime"><b>${fmtTime(start)}</b><span>${fmtTime(end)}</span></div>
@@ -334,12 +336,25 @@ function classCard(c) {
   </div>`;
 }
 
+// Fecha AAAA-MM-DD en hora de España
+const dayKey = d => d.toLocaleDateString('sv-SE', { timeZone: 'Europe/Madrid' });
+
+function lockBanner() {
+  const el = $('#lockBar'); if (!el) return;
+  const n = status.sessions || 0;
+  el.textContent = n <= 0 ? '🔒 ' + REASONS.sin_sesiones_clase : '';
+  el.classList.toggle('hidden', n > 0);
+}
+
 function bindCards(root) {
+  lockBanner();
+  root.querySelectorAll('[data-locked]').forEach(b => b.onclick = () => toast(REASONS[b.dataset.locked], false));
   root.querySelectorAll('[data-book]').forEach(b => b.onclick = async () => {
     b.disabled = true;
     const { data, error } = await sb.rpc('book_class', { p_class: +b.dataset.book });
-    if (error || !data?.ok) toast(REASONS[data?.reason] || 'No se pudo reservar', false);
+    if (error || !data?.ok) toast(REASONS[data?.reason === 'sin_sesiones' ? 'sin_sesiones_clase' : data?.reason] || 'No se pudo reservar', false);
     else toast('¡Apuntado!');
+    await refreshMe();
     loadMonth();
   });
   root.querySelectorAll('[data-cancel]').forEach(b => b.onclick = async () => {

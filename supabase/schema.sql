@@ -311,6 +311,10 @@ returns json language sql stable security definer set search_path = public as $$
                      and s.remaining > 0 and s.starts_on <= today_es() and s.expires_on >= today_es()),
     'next_payment', (select next_payment from profiles where id = auth.uid()),
     'pay_status', (select pay_status(next_payment) from profiles where id = auth.uid()),
+    'valid_until', (select max(expires_on) from session_packs s where s.user_id = auth.uid()
+                     and s.remaining > 0 and s.starts_on <= today_es() and s.expires_on >= today_es()),
+    'pending_bookings', (select count(*) from bookings b join classes k on k.id = b.class_id
+                     where b.user_id = auth.uid() and k.starts_at > now()),
     'server_now', floor(extract(epoch from now()) * 1000));
 $$;
 grant execute on function public.my_status() to authenticated;
@@ -364,12 +368,30 @@ grant execute on function public.get_classes(timestamptz, timestamptz) to authen
 -- Apuntarse a una clase (comprueba plazas)
 create or replace function public.book_class(p_class bigint)
 returns json language plpgsql security definer set search_path = public as $$
-declare c classes%rowtype; n int;
+declare c classes%rowtype; n int; v_avail int; v_until date; v_pending int;
 begin
   if auth.uid() is null then raise exception 'no_autenticado'; end if;
   select * into c from classes where id = p_class for update;
   if not found then return json_build_object('ok', false, 'reason', 'no_existe'); end if;
   if c.starts_at < now() then return json_build_object('ok', false, 'reason', 'ya_empezo'); end if;
+  if exists (select 1 from bookings where class_id = p_class and user_id = auth.uid()) then
+    return json_build_object('ok', true);
+  end if;
+  -- Solo pueden reservar clientes con sesiones activas (el jefe puede siempre)
+  if not is_admin() then
+    v_avail := available_sessions(auth.uid());
+    if v_avail <= 0 then return json_build_object('ok', false, 'reason', 'sin_sesiones'); end if;
+    -- Las sesiones tienen que seguir válidas el día de la clase
+    select max(expires_on) into v_until from session_packs
+      where user_id = auth.uid() and remaining > 0 and starts_on <= today_es() and expires_on >= today_es();
+    if (c.starts_at at time zone 'Europe/Madrid')::date > v_until then
+      return json_build_object('ok', false, 'reason', 'caducan_antes');
+    end if;
+    -- No más reservas pendientes que sesiones disponibles
+    select count(*) into v_pending from bookings b join classes k on k.id = b.class_id
+      where b.user_id = auth.uid() and k.starts_at > now();
+    if v_pending >= v_avail then return json_build_object('ok', false, 'reason', 'max_reservas'); end if;
+  end if;
   select count(*) into n from bookings where class_id = p_class;
   if n >= c.capacity then return json_build_object('ok', false, 'reason', 'completa'); end if;
   insert into bookings (class_id, user_id) values (p_class, auth.uid()) on conflict do nothing;
@@ -484,6 +506,22 @@ begin
          'Tu cuota vence el ' || to_char(p.next_payment, 'DD/MM') || '. Recuerda pagarla en recepción.',
          p.id, 'pago3:' || p.id || ':' || p.next_payment
   from profiles p where p.next_payment = today_es() + 3
+  on conflict (auto_key) do nothing;
+  get diagnostics k = row_count; n := n + k;
+
+  -- Libera las plazas de reservas futuras de clientes que se han quedado sin sesiones
+  with gone as (
+    delete from bookings b using classes cl, profiles p
+    where cl.id = b.class_id and p.id = b.user_id and not p.is_admin and cl.starts_at > now()
+      and not exists (select 1 from session_packs s where s.user_id = b.user_id and s.remaining > 0
+                      and s.starts_on <= today_es() and s.expires_on >= today_es())
+    returning b.user_id, cl.title, cl.starts_at)
+  insert into notifications (title, body, user_id, auto_key)
+  select 'Reserva cancelada',
+         'Se ha cancelado tu reserva de ' || string_agg(title || ' (' || to_char(starts_at at time zone 'Europe/Madrid', 'DD/MM HH24:MI') || ')', ', ')
+           || ' porque no tienes sesiones activas. Pasa por recepción para renovar y vuelve a reservar.',
+         user_id, 'libera:' || user_id || ':' || today_es()
+  from gone group by user_id
   on conflict (auto_key) do nothing;
   get diagnostics k = row_count; n := n + k;
 
