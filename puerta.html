@@ -7,7 +7,7 @@
   <title>GymReto · Lector de puerta</title>
   <link rel="icon" href="favicon.png">
   <link rel="apple-touch-icon" href="apple-touch-icon.png">
-  <link rel="stylesheet" href="css/style.css?v=15">
+  <link rel="stylesheet" href="css/style.css?v=16">
 </head>
 <body class="door">
   <div id="setup" class="screen hidden">
@@ -29,11 +29,15 @@
     <form method="dialog" class="dlg-body form">
       <h3>Ajustes del lector</h3>
       <label>Nombre del lector<input id="sName"></label>
-      <label>Enlace para abrir la puerta (opcional)
-        <input id="sRelay" placeholder="https://… (relé wifi, ej. Shelly Cloud)"></label>
-      <p class="muted small">Cuando el QR es válido, el lector llama a este enlace para abrir la cerradura.</p>
       <label>Cámara
-        <select id="sCam"><option value="environment">Trasera</option><option value="user">Delantera</option></select></label>
+        <select id="sCam"><option value="user">Delantera (tablet en la pared)</option><option value="environment">Trasera</option></select></label>
+      <h3>Abrir la puerta (relé Shelly)</h3>
+      <p class="muted small">Si tienes un relé Shelly conectado a la cerradura, rellena estos datos de Shelly Cloud. Si lo dejas vacío, el lector solo muestra verde o rojo.</p>
+      <label>Servidor Shelly Cloud<input id="sServer" placeholder="https://shelly-xx-eu.shelly.cloud"></label>
+      <label>ID del dispositivo<input id="sDevice" placeholder="ej. a8032ab12345"></label>
+      <label>Clave de autorización (Cloud key)<input id="sKey" type="password" placeholder="MWFk…"></label>
+      <label>Otro enlace (opcional, avanzado)<input id="sRelay" placeholder="https://…"></label>
+      <button type="button" class="btn ghost" id="sTest">Probar apertura</button>
       <button class="btn primary" id="sSave" value="save">Guardar</button>
       <button class="btn ghost" id="sForget" value="forget">Desconectar este lector</button>
     </form>
@@ -46,7 +50,7 @@
     function showErr(m) { var d = document.getElementById('jsErr') || document.body.appendChild(Object.assign(document.createElement('div'), { id: 'jsErr' }));
       d.textContent = 'Error: ' + m; }
   </script>
-  <div class="ver">v15</div>
-  <script type="module" src="js/puerta.js?v=15"></script>
+  <div class="ver">v16</div>
+  <script type="module" src="js/puerta.js?v=16"></script>
 </body>
 </html>

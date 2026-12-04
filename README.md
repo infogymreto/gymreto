@@ -51,7 +51,8 @@ Al volver a entrar verás el botón **Panel jefe**.
 ### 5. La puerta
 1. En **Panel jefe → Puerta → Crear lector**, y abre el enlace "Abrir lector" en la tablet o móvil de la entrada.
 2. Esa pantalla escanea los QR y muestra verde (bienvenido + sesiones restantes) o rojo (motivo).
-3. Para abrir la cerradura sola, en el ⚙ del lector pon el enlace de un relé wifi. Opciones:
+3. Para abrir la cerradura sola, en el ⚙ del lector rellena los datos de **Shelly Cloud** (servidor, ID del dispositivo y Cloud key)
+   y pulsa "Probar apertura". En la app de Shelly pon **Auto OFF a 2-3 segundos** para que el relé dé un pulso. Opciones de hardware:
    - **Relé wifi tipo Shelly (≈15-20 €)** conectado al abrepuertas eléctrico, usando el enlace de Shelly Cloud (https).
    - **Lector QR de control de acceso comercial**: puede llamar a la función `validate_qr(p_token, p_door_key)`
      de Supabase (`POST https://TU-PROYECTO.supabase.co/rest/v1/rpc/validate_qr` con la clave anon) y abrir si `ok` es `true`.
