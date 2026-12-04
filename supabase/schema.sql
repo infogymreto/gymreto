@@ -300,7 +300,8 @@ returns json language sql stable security definer set search_path = public as $$
     'next_expiry', (select min(expires_on) from session_packs s where s.user_id = auth.uid()
                      and s.remaining > 0 and s.starts_on <= today_es() and s.expires_on >= today_es()),
     'next_payment', (select next_payment from profiles where id = auth.uid()),
-    'pay_status', (select pay_status(next_payment) from profiles where id = auth.uid()));
+    'pay_status', (select pay_status(next_payment) from profiles where id = auth.uid()),
+    'server_now', floor(extract(epoch from now()) * 1000));
 $$;
 grant execute on function public.my_status() to authenticated;
 
@@ -570,3 +571,135 @@ end $$;
 drop trigger if exists notifications_email on public.notifications;
 create trigger notifications_email after insert on public.notifications
   for each row execute function public.notify_by_email();
+
+-- =====================================================================
+-- QR firmado (funciona sin internet) y lector de puerta sin conexión
+-- El QR es: GR1.<id usuario>.<ventana de 10 s>.<firma>
+-- =====================================================================
+create schema if not exists extensions;
+create extension if not exists pgcrypto with schema extensions;
+
+alter table public.profiles add column if not exists qr_secret text not null
+  default replace(gen_random_uuid()::text, '-', '') || replace(gen_random_uuid()::text, '-', '');
+
+create table if not exists public.qr_uses (
+  user_id uuid not null references public.profiles on delete cascade,
+  win     bigint not null,
+  primary key (user_id, win)
+);
+alter table public.qr_uses enable row level security;
+revoke all on public.qr_uses from anon, authenticated;
+
+create or replace function public.qr_sig(p_secret text, p_user uuid, p_win bigint)
+returns text language sql immutable set search_path = public, extensions as $$
+  select substr(encode(extensions.hmac(p_user::text || '.' || p_win::text, p_secret, 'sha256'), 'hex'), 1, 20);
+$$;
+revoke all on function public.qr_sig(text, uuid, bigint) from public, anon, authenticated;
+
+-- Registra una entrada (online o sincronizada desde el lector sin conexión)
+create or replace function public.door_checkin(p_user uuid, p_win bigint, p_door text, p_at timestamptz)
+returns json language plpgsql security definer set search_path = public as $$
+declare v_prof profiles%rowtype; v_pack bigint; v_day date := (p_at at time zone 'Europe/Madrid')::date;
+begin
+  select * into v_prof from profiles where id = p_user for update;
+  if not found then return json_build_object('ok', false, 'reason', 'qr_no_valido'); end if;
+  insert into qr_uses (user_id, win) values (p_user, p_win) on conflict do nothing;
+  if not found then
+    return json_build_object('ok', false, 'reason', 'qr_ya_usado', 'name', v_prof.first_name || ' ' || v_prof.last_name);
+  end if;
+  -- Si ya entró hace menos de 2 minutos no se cobra otra vez (vuelve a abrir)
+  if exists (select 1 from entries where user_id = p_user and created_at between p_at - interval '2 minutes' and p_at + interval '2 minutes') then
+    return json_build_object('ok', true, 'again', true, 'name', v_prof.first_name || ' ' || v_prof.last_name,
+      'remaining', available_sessions(p_user));
+  end if;
+  select id into v_pack from session_packs
+    where user_id = p_user and remaining > 0 and starts_on <= v_day and expires_on >= v_day
+    order by expires_on, id limit 1 for update;
+  if v_pack is null then
+    return json_build_object('ok', false, 'reason', 'sin_sesiones', 'name', v_prof.first_name || ' ' || v_prof.last_name);
+  end if;
+  update session_packs set remaining = remaining - 1 where id = v_pack;
+  insert into entries (user_id, door, created_at) values (p_user, p_door, p_at);
+  delete from qr_uses where win < (extract(epoch from now()) / 10)::bigint - 60480; -- guarda 1 semana
+  return json_build_object('ok', true, 'name', v_prof.first_name || ' ' || v_prof.last_name,
+    'remaining', available_sessions(p_user));
+end $$;
+revoke all on function public.door_checkin(uuid, bigint, text, timestamptz) from public, anon, authenticated;
+
+-- El lector comprueba un QR: acepta el QR firmado (GR1.…) y el antiguo
+create or replace function public.validate_qr(p_token text, p_door_key text)
+returns json language plpgsql security definer set search_path = public as $$
+declare
+  v_door door_keys%rowtype; v_tok qr_tokens%rowtype; v_prof profiles%rowtype; v_pack bigint;
+  v_parts text[]; v_user uuid; v_win bigint; v_now bigint := floor(extract(epoch from now()) / 10);
+begin
+  select * into v_door from door_keys where key = p_door_key;
+  if not found then return json_build_object('ok', false, 'reason', 'lector_no_autorizado'); end if;
+
+  if p_token like 'GR1.%' then
+    v_parts := string_to_array(p_token, '.');
+    if array_length(v_parts, 1) <> 4 then return json_build_object('ok', false, 'reason', 'qr_no_valido'); end if;
+    begin v_user := v_parts[2]::uuid; v_win := v_parts[3]::bigint;
+    exception when others then return json_build_object('ok', false, 'reason', 'qr_no_valido'); end;
+    select * into v_prof from profiles where id = v_user;
+    if not found or qr_sig(v_prof.qr_secret, v_user, v_win) <> v_parts[4] then
+      return json_build_object('ok', false, 'reason', 'qr_no_valido');
+    end if;
+    if abs(v_win - v_now) > 3 then return json_build_object('ok', false, 'reason', 'qr_caducado'); end if;
+    return door_checkin(v_user, v_win, v_door.name, now());
+  end if;
+
+  -- QR antiguo (por compatibilidad)
+  select * into v_tok from qr_tokens where token = p_token for update;
+  if not found then return json_build_object('ok', false, 'reason', 'qr_no_valido'); end if;
+  if v_tok.used_at is not null then return json_build_object('ok', false, 'reason', 'qr_ya_usado'); end if;
+  if v_tok.expires_at < now() then return json_build_object('ok', false, 'reason', 'qr_caducado'); end if;
+  update qr_tokens set used_at = now() where token = p_token;
+  return door_checkin(v_tok.user_id, -extract(epoch from now())::bigint, v_door.name, now());
+end $$;
+revoke all on function public.validate_qr(text, text) from public;
+grant execute on function public.validate_qr(text, text) to anon, authenticated;
+
+-- Lista para que el lector funcione sin conexión (solo con la llave del lector)
+create or replace function public.door_roster(p_door_key text)
+returns json language plpgsql stable security definer set search_path = public as $$
+begin
+  if not exists (select 1 from door_keys where key = p_door_key) then return null; end if;
+  return (select coalesce(json_agg(json_build_object(
+      'u', p.id, 'n', p.first_name || ' ' || p.last_name, 'k', p.qr_secret,
+      's', available_sessions(p.id),
+      'l', (select max(e.created_at) from entries e where e.user_id = p.id))), '[]'::json)
+    from profiles p where available_sessions(p.id) > 0);
+end $$;
+revoke all on function public.door_roster(text) from public;
+grant execute on function public.door_roster(text) to anon, authenticated;
+
+-- El lector envía las entradas que registró sin conexión
+create or replace function public.door_sync(p_door_key text, p_items jsonb)
+returns json language plpgsql security definer set search_path = public as $$
+declare v_door door_keys%rowtype; it jsonb; v_prof profiles%rowtype; v_at timestamptz; n int := 0; r json;
+begin
+  select * into v_door from door_keys where key = p_door_key;
+  if not found then return json_build_object('ok', false, 'reason', 'lector_no_autorizado'); end if;
+  for it in select * from jsonb_array_elements(coalesce(p_items, '[]'::jsonb)) loop
+    begin
+      select * into v_prof from profiles where id = (it->>'u')::uuid;
+      if not found or qr_sig(v_prof.qr_secret, v_prof.id, (it->>'w')::bigint) <> it->>'s' then continue; end if;
+      v_at := to_timestamp((it->>'t')::bigint / 1000.0);
+      if abs((it->>'w')::bigint - floor(extract(epoch from v_at) / 10)) > 6 or v_at > now() + interval '5 minutes' then continue; end if;
+      r := door_checkin(v_prof.id, (it->>'w')::bigint, v_door.name || ' (sin conexión)', v_at);
+      n := n + 1;
+    exception when others then continue; end;
+  end loop;
+  return json_build_object('ok', true, 'synced', n);
+end $$;
+revoke all on function public.door_sync(text, jsonb) from public;
+grant execute on function public.door_sync(text, jsonb) to anon, authenticated;
+
+-- El cliente recibe su clave para generar el QR en el móvil
+create or replace function public.my_qr_secret()
+returns text language sql stable security definer set search_path = public as $$
+  select qr_secret from profiles where id = auth.uid();
+$$;
+revoke all on function public.my_qr_secret() from public, anon;
+grant execute on function public.my_qr_secret() to authenticated;

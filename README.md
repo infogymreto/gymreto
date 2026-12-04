@@ -60,3 +60,11 @@ Al volver a entrar verás el botón **Panel jefe**.
 
 ### 6. QR para recepción
 En **Panel jefe → Puerta** aparece el QR con el link de la app: imprímelo y ponlo en recepción.
+
+## Funcionar aunque haya bloqueos (partidos de fútbol)
+- La app (GitHub Pages) y sus librerías se sirven sin depender de Cloudflare.
+- El QR se genera en el móvil del cliente (firmado, cambia cada 10 s): no necesita internet.
+- El lector de la puerta guarda la lista de clientes con sesiones y, si no hay conexión, valida el QR él solo,
+  descuenta la sesión y apunta la entrada; la envía a la base de datos cuando vuelve internet.
+- Conexión de reserva: si la directa a Supabase falla, la app prueba las direcciones de `SUPABASE_FALLBACKS`
+  (`js/config.js`), por ejemplo un sitio de Netlify (`netlify.toml`) o Vercel (`vercel.json`) de este mismo repositorio.

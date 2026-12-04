@@ -1,5 +1,4 @@
-import { sb, $, esc, nl2br, fmtDate, fmtTime, fmtDateTime, MONTHS, REASONS, toast } from './common.js?v=17';
-import QRCode from 'https://esm.sh/qrcode@1.5.4';
+import { sb, $, esc, nl2br, fmtDate, fmtTime, fmtDateTime, MONTHS, REASONS, toast, drawQR, qrSig, connection } from './common.js?v=18';
 
 let me = null;          // perfil
 let calY, calM, selDay; // calendario
@@ -75,7 +74,7 @@ sb.auth.onAuthStateChange((event, session) => setTimeout(async () => {
     if (pw) { const { error } = await sb.auth.updateUser({ password: pw }); toast(error ? error.message : 'Contraseña cambiada', !error); }
   }
   if (event === 'TOKEN_REFRESHED' || event === 'USER_UPDATED') return;
-  if (session) start(); else showAuth();
+  if (session || event === 'INITIAL_SESSION') start(); else showAuth();
 }, 0));
 
 function askNewPassword() {
@@ -94,10 +93,24 @@ function showAuth() {
 }
 
 // ---------------- App ----------------
+const cacheGet = k => { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch { return null; } };
+const cacheSet = (k, v) => localStorage.setItem(k, JSON.stringify(v));
+
 async function start() {
-  const { data: { user } } = await sb.auth.getUser();
+  // La sesión se lee del móvil: así la app abre aunque no haya conexión
+  let session = null;
+  try { ({ data: { session } } = await sb.auth.getSession()); } catch {}
+  let user = session?.user;
+  if (!user) {
+    // Sin conexión no se puede renovar la sesión: se usa la guardada en el móvil
+    const k = Object.keys(localStorage).find(k => /^sb-.*-auth-token$/.test(k));
+    const stored = k && cacheGet(k);
+    if (stored?.user && cacheGet('gr_me')?.id === stored.user.id) user = stored.user;
+  }
   if (!user) return showAuth();
   let { data, error } = await sb.from('profiles').select('*').eq('id', user.id).maybeSingle();
+  if (error && cacheGet('gr_me')?.id === user.id) { data = cacheGet('gr_me'); error = null; showOffline(true); }
+  else if (data) { cacheSet('gr_me', data); showOffline(false); }
   if (!error && !data) {
     await sb.rpc('ensure_profile');
     ({ data, error } = await sb.from('profiles').select('*').eq('id', user.id).maybeSingle());
@@ -120,9 +133,27 @@ async function start() {
 }
 
 let status = { sessions: 0 };
+let clockOffset = 0;   // diferencia entre el reloj del móvil y el del servidor
 async function refreshMe() {
-  const { data } = await sb.rpc('my_status');
-  if (data) { status = data; renderSessions(); }
+  const key = 'gr_status_' + me.id;
+  try {
+    const [{ data, error }, { data: secret }] = await Promise.all([sb.rpc('my_status'), sb.rpc('my_qr_secret')]);
+    if (error) throw error;
+    status = data;
+    if (data.server_now) clockOffset = data.server_now - Date.now();
+    cacheSet(key, { ...data, clockOffset, savedAt: Date.now() });
+    if (secret) cacheSet('gr_secret_' + me.id, secret);
+    showOffline(false);
+  } catch {
+    const c = cacheGet(key);
+    if (c) { status = c; clockOffset = c.clockOffset || 0; }
+    showOffline(true);
+  }
+  renderSessions();
+}
+
+function showOffline(on) {
+  $('#offlineBar')?.classList.toggle('hidden', !on);
 }
 
 function renderSessions() {
@@ -182,30 +213,33 @@ async function loadHome() {
 }
 
 $('#enterBtn').onclick = async () => {
-  $('#enterBtn').disabled = true;
-  const { data, error } = await sb.rpc('generate_qr');
-  if (error || !data?.ok) {
-    $('#enterBtn').disabled = false;
-    toast(REASONS[data?.reason] || 'No se pudo generar el QR', false);
-    return refreshMe();
-  }
-  showQR(data.token, new Date(data.expires_at));
+  const secret = cacheGet('gr_secret_' + me.id);
+  if (!secret) { await refreshMe(); }
+  const sec = cacheGet('gr_secret_' + me.id);
+  if (!sec) return toast('Conéctate a internet una vez para activar tu QR', false);
+  if ((status.sessions || 0) <= 0) return toast(REASONS.sin_sesiones, false);
+  showQR(sec);
 };
 
-async function showQR(token, expires) {
+// QR firmado: cambia cada 10 segundos y se genera en el móvil, sin necesitar internet
+async function showQR(secret) {
   clearInterval(qrTimer);
-  await QRCode.toCanvas($('#qrCanvas'), token, { width: 260, margin: 1, errorCorrectionLevel: 'M' });
   $('#qrBox').classList.remove('hidden');
   $('#enterBtn').classList.add('hidden');
-  const total = 20000;
-  const end = Date.now() + Math.min(total, Math.max(0, expires - Date.now() + 500)); // tolera relojes desajustados
-  const tick = () => {
+  const total = 20000, end = Date.now() + total;
+  let lastWin = null;
+  const tick = async () => {
     const left = end - Date.now();
     if (left <= 0) return hideQR();
+    const win = Math.floor((Date.now() + clockOffset) / 10000);
+    if (win !== lastWin) {
+      lastWin = win;
+      drawQR($('#qrCanvas'), `GR1.${me.id}.${win}.${await qrSig(secret, me.id, win)}`, 280);
+    }
     $('#qrSecs').textContent = Math.ceil(left / 1000);
     $('#qrBar').style.width = (left / total * 100) + '%';
   };
-  tick();
+  await tick();
   qrTimer = setInterval(tick, 200);
 }
 

@@ -7,7 +7,7 @@
   <title>GymReto · Lector de puerta</title>
   <link rel="icon" href="favicon.png">
   <link rel="apple-touch-icon" href="apple-touch-icon.png">
-  <link rel="stylesheet" href="css/style.css?v=17">
+  <link rel="stylesheet" href="css/style.css?v=18">
 </head>
 <body class="door">
   <div id="setup" class="screen hidden">
@@ -20,7 +20,7 @@
   <div id="scanner" class="hidden">
     <header class="top"><img src="helmet.png" alt=""><strong id="doorName">Lector</strong><span class="spacer"></span>
       <button id="settingsBtn" class="chip">⚙</button></header>
-    <div class="kiosk-head"><div class="kiosk-title">Enseña tu QR a la cámara</div><div id="clock" class="kiosk-clock"></div></div>
+    <div class="kiosk-head"><div class="kiosk-title">Enseña tu QR a la cámara</div><div><div id="clock" class="kiosk-clock"></div><div id="netState" class="net"></div></div></div>
     <div id="reader"></div>
     <div id="camErr" class="card msg hidden"></div>
     <p class="center muted small">Abre la app GymReto, pulsa <b>ENTRAR</b> y acerca el código.</p>
@@ -45,14 +45,15 @@
     </form>
   </dialog>
 
-  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+  <script src="vendor/html5-qrcode.min.js"></script>
   <script>
     window.addEventListener('error', e => showErr(e.message));
     window.addEventListener('unhandledrejection', e => showErr(e.reason && (e.reason.message || e.reason)));
     function showErr(m) { var d = document.getElementById('jsErr') || document.body.appendChild(Object.assign(document.createElement('div'), { id: 'jsErr' }));
       d.textContent = 'Error: ' + m; }
   </script>
-  <div class="ver">v17</div>
-  <script type="module" src="js/puerta.js?v=17"></script>
+  <div class="ver">v18</div>
+  <script src="vendor/supabase.js"></script>
+  <script type="module" src="js/puerta.js?v=18"></script>
 </body>
 </html>

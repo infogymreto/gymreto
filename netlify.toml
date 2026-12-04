@@ -1,0 +1,9 @@
+# Netlify: sirve la app y hace de "puente" de reserva hacia la base de datos (Supabase)
+[build]
+  publish = "."
+
+[[redirects]]
+  from = "/sb/*"
+  to = "https://hdjoqdqmxysazsrhrhkr.supabase.co/:splat"
+  status = 200
+  force = true

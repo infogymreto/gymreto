@@ -1,5 +1,4 @@
-import { sb, $, esc, nl2br, fmtDate, fmtTime, fmtDateTime, MONTHS, toast, renderMonth } from './common.js?v=17';
-import QRCode from 'https://esm.sh/qrcode@1.5.4';
+import { sb, $, esc, nl2br, fmtDate, fmtTime, fmtDateTime, MONTHS, toast, renderMonth, drawQR } from './common.js?v=18';
 
 let users = [];
 let current = null;
@@ -545,7 +544,7 @@ async function loadDoor() {
     await sb.from('door_keys').delete().eq('key', b.dataset.del); loadDoor();
   });
   $('#appUrl').href = appUrl; $('#appUrl').textContent = appUrl;
-  QRCode.toCanvas($('#appQr'), appUrl, { width: 220, margin: 1 });
+  drawQR($('#appQr'), appUrl, 220);
   const { data: ent } = await sb.from('entries').select('created_at, door, profiles(first_name,last_name)').order('created_at', { ascending: false }).limit(30);
   $('#lastEntries').innerHTML = (ent || []).map(x => `<div class="item"><b>${esc(x.profiles?.first_name)} ${esc(x.profiles?.last_name)}</b><span class="muted small">${fmtDateTime(x.created_at)} · ${esc(x.door)}</span></div>`).join('') || '<p class="muted">Sin entradas.</p>';
 }

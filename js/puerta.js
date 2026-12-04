@@ -1,4 +1,4 @@
-import { sb, $, esc, REASONS } from './common.js?v=17';
+import { sb, $, esc, REASONS, qrSig } from './common.js?v=18';
 
 // La llave llega en el enlace (#k=...) y se guarda en este aparato
 const m = location.hash.match(/k=([a-f0-9]+)/);
@@ -49,6 +49,72 @@ setInterval(() => {
   if (camOk && (!v || v.paused || v.readyState < 2)) startCam();
 }, 15000);
 
+// ---------- Modo sin conexión ----------
+// El lector guarda la lista de clientes con sesiones (y la clave de su QR) y apunta las entradas
+// para enviarlas cuando vuelva internet. Cada QR solo vale una vez y se descuentan las sesiones guardadas.
+const ls = { get: k => { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch { return null; } },
+             set: (k, v) => localStorage.setItem(k, JSON.stringify(v)) };
+let roster = ls.get('door_roster') || { at: 0, users: [] };
+let queue = ls.get('door_queue') || [];
+const usedWins = new Set(ls.get('door_used') || []);
+
+async function refreshRoster() {
+  if (!KEY) return;
+  try {
+    const { data, error } = await sb.rpc('door_roster', { p_door_key: KEY });
+    if (error || !Array.isArray(data)) throw error;
+    // Las entradas aún sin enviar siguen descontadas en la lista nueva
+    const pending = {};
+    for (const q of queue) pending[q.u] = (pending[q.u] || 0) + 1;
+    roster = { at: Date.now(), users: data.map(u => ({ ...u, s: Math.max(0, u.s - (pending[u.u] || 0)) })) };
+    ls.set('door_roster', roster);
+    setNet(true);
+  } catch { setNet(false); }
+}
+
+async function syncQueue() {
+  if (!queue.length || !KEY) return;
+  const batch = queue.slice(0, 50);
+  try {
+    const { data, error } = await sb.rpc('door_sync', { p_door_key: KEY, p_items: batch });
+    if (error || !data?.ok) throw error;
+    queue = queue.slice(batch.length); ls.set('door_queue', queue);
+    setNet(true);
+    if (queue.length) syncQueue(); else refreshRoster();
+  } catch { setNet(false); }
+}
+
+function setNet(online) {
+  const el = $('#netState'); if (!el) return;
+  el.className = 'net ' + (online ? 'on' : 'off');
+  el.textContent = online ? (queue.length ? `Enviando ${queue.length}…` : 'En línea')
+    : `Sin conexión · modo local${queue.length ? ` · ${queue.length} pendientes` : ''}`;
+}
+
+async function offlineCheck(token) {
+  const p = token.split('.');
+  if (p[0] !== 'GR1' || p.length !== 4) return { ok: false, reason: 'qr_no_valido' };
+  const [, u, w, sig] = p, win = +w;
+  if (roster.at && Date.now() - roster.at > 3 * 864e5) return { ok: false, reason: 'lista_caducada' };
+  const user = roster.users.find(x => x.u === u);
+  if (!user) return { ok: false, reason: 'sin_sesiones' };
+  if (await qrSig(user.k, u, win) !== sig) return { ok: false, reason: 'qr_no_valido' };
+  if (Math.abs(win - Math.floor(Date.now() / 10000)) > 3) return { ok: false, reason: 'qr_caducado' };
+  if (usedWins.has(`${u}.${win}`)) return { ok: false, reason: 'qr_ya_usado', name: user.n };
+  usedWins.add(`${u}.${win}`); ls.set('door_used', [...usedWins].slice(-500));
+  if (user.l && Date.now() - new Date(user.l).getTime() < 120000) return { ok: true, again: true, name: user.n, remaining: user.s };
+  if (user.s <= 0) return { ok: false, reason: 'sin_sesiones', name: user.n };
+  user.s -= 1; user.l = new Date().toISOString(); ls.set('door_roster', roster);
+  queue.push({ u, w: win, s: sig, t: Date.now() }); ls.set('door_queue', queue);
+  setNet(false);
+  return { ok: true, offline: true, name: user.n, remaining: user.s };
+}
+
+refreshRoster(); syncQueue();
+setInterval(refreshRoster, 120000);
+setInterval(syncQueue, 30000);
+window.addEventListener('online', () => { syncQueue(); refreshRoster(); });
+
 async function onScan(text) {
   const token = text.trim();
   const now = Date.now();
@@ -56,12 +122,17 @@ async function onScan(text) {
   if (busy || recent.has(token)) return;
   busy = true;
   recent.set(token, now);
-  let data, error;
-  try { ({ data, error } = await sb.rpc('validate_qr', { p_token: token, p_door_key: KEY })); }
-  catch (e) { error = e; }
-  if (error) { recent.delete(token); show(false, 'Sin conexión', 'Vuelve a enseñar el QR en unos segundos'); }
-  else if (data.ok) {
-    show(true, `¡Bienvenido, ${esc(data.name.split(' ')[0])}!`, `Te quedan <b>${data.remaining}</b> sesiones`);
+  let data = null, error = null;
+  try {
+    ({ data, error } = await sb.rpc('validate_qr', { p_token: token, p_door_key: KEY }));
+    if (!error) setNet(true);
+  } catch (e) { error = e; }
+  // Sin conexión con la base de datos: se comprueba con la lista guardada
+  if (error || !data) data = await offlineCheck(token);
+  else if (data.ok && token.startsWith('GR1.')) usedWins.add(token.split('.').slice(1, 3).join('.'));
+  if (data.ok) {
+    show(true, `¡Bienvenido, ${esc(data.name.split(' ')[0])}!`,
+      data.again ? 'Ya estabas registrado, adelante' : `Te quedan <b>${data.remaining}</b> sesiones`);
     openDoor();
   } else {
     show(false, REASONS[data.reason] || 'Acceso denegado', data.name ? esc(data.name) : '');
@@ -134,3 +205,6 @@ $('#sTest').onclick = async () => {
 // Pantalla siempre encendida mientras el lector está abierto
 async function keepAwake() { try { await navigator.wakeLock?.request('screen'); } catch {} }
 keepAwake(); document.addEventListener('visibilitychange', () => { if (!document.hidden) keepAwake(); });
+
+// Solo para pruebas automáticas
+if (new URLSearchParams(location.search).has('selftest')) window.__scan = onScan;

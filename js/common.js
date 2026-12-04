@@ -1,7 +1,66 @@
-import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
-import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js?v=17';
+import { SUPABASE_URL, SUPABASE_ANON_KEY, SUPABASE_FALLBACKS } from './config.js?v=18';
+import qrcode from '../vendor/qrcode.mjs';
 
-export const sb = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+// ---------- Conexión con reserva ----------
+// Si la conexión directa con la base de datos falla (por ejemplo, bloqueos durante el fútbol),
+// se reintenta por las direcciones de reserva de config.js y se recuerda la que funciona.
+const BASES = [SUPABASE_URL, ...(SUPABASE_FALLBACKS || [])].map(u => u.replace(/\/$/, ''));
+let active = 0;
+try {
+  const saved = JSON.parse(localStorage.getItem('sb_base') || 'null');
+  if (saved && saved.until > Date.now() && saved.i < BASES.length) active = saved.i;
+} catch {}
+export const connection = { offline: false, via: active };
+
+async function fetchWithFallback(input, init = {}) {
+  const url = typeof input === 'string' ? input : input.url;
+  if (!url.startsWith(SUPABASE_URL)) return fetch(input, init);
+  const path = url.slice(SUPABASE_URL.length);
+  let lastErr;
+  for (let n = 0; n < BASES.length; n++) {
+    const i = (active + n) % BASES.length;
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 7000);
+    init.signal?.addEventListener?.('abort', () => ctrl.abort());
+    try {
+      const res = await fetch(BASES[i] + path, { ...init, signal: ctrl.signal });
+      clearTimeout(timer);
+      if (i !== active) {
+        active = i;
+        localStorage.setItem('sb_base', JSON.stringify({ i, until: Date.now() + 15 * 60000 }));
+      }
+      connection.offline = false; connection.via = i;
+      return res;
+    } catch (e) {
+      clearTimeout(timer);
+      lastErr = e;
+      if (init.signal?.aborted) throw e;
+    }
+  }
+  connection.offline = true;
+  throw lastErr;
+}
+
+export const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, { global: { fetch: fetchWithFallback } });
+
+// ---------- QR ----------
+export function drawQR(canvas, text, size = 260) {
+  const q = qrcode(0, 'M'); q.addData(text); q.make();
+  const n = q.getModuleCount(), margin = 2, cell = Math.floor(size / (n + margin * 2));
+  const px = cell * (n + margin * 2);
+  canvas.width = px; canvas.height = px;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, px, px); ctx.fillStyle = '#000';
+  for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (q.isDark(r, c)) ctx.fillRect((c + margin) * cell, (r + margin) * cell, cell, cell);
+}
+
+// Firma del QR (igual que qr_sig en la base de datos)
+export async function qrSig(secret, uid, win) {
+  const enc = new TextEncoder();
+  const key = await crypto.subtle.importKey('raw', enc.encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const sig = new Uint8Array(await crypto.subtle.sign('HMAC', key, enc.encode(`${uid}.${win}`)));
+  return [...sig].map(b => b.toString(16).padStart(2, '0')).join('').slice(0, 20);
+}
 
 export const $ = (sel, root = document) => root.querySelector(sel);
 
@@ -37,6 +96,7 @@ export const REASONS = {
   qr_ya_usado: 'Este QR ya se ha usado',
   qr_caducado: 'QR caducado, genera uno nuevo',
   lector_no_autorizado: 'Lector no autorizado',
+  lista_caducada: 'Sin conexión desde hace días. Pasa por recepción',
 };
 
 // Calendario mensual reutilizable. classes: [{starts_at,...}]
