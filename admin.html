@@ -7,7 +7,7 @@
   <title>GymReto · Panel del jefe</title>
   <link rel="icon" href="favicon.png">
   <link rel="apple-touch-icon" href="apple-touch-icon.png">
-  <link rel="stylesheet" href="css/style.css?v=20">
+  <link rel="stylesheet" href="css/style.css?v=21">
 </head>
 <body class="admin">
   <div id="denied" class="screen hidden">
@@ -41,6 +41,7 @@
             <button class="chip" data-f="vencido">Vencidos</button>
             <button class="chip" data-f="vence_pronto">Vence pronto</button>
             <button class="chip" data-f="al_dia">Al día</button>
+            <button class="chip" data-f="sin_cuota">Sin cuota</button>
             <button class="chip" data-f="sin_sesiones">Sin sesiones</button>
           </div>
         </div>
@@ -260,8 +261,8 @@
     function showErr(m) { var d = document.getElementById('jsErr') || document.body.appendChild(Object.assign(document.createElement('div'), { id: 'jsErr' }));
       d.textContent = 'Error: ' + m; }
   </script>
-  <div class="ver">v20</div>
+  <div class="ver">v21</div>
   <script src="vendor/supabase.js"></script>
-  <script type="module" src="js/admin.js?v=20"></script>
+  <script type="module" src="js/admin.js?v=21"></script>
 </body>
 </html>

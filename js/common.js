@@ -1,4 +1,4 @@
-import { SUPABASE_URL, SUPABASE_ANON_KEY, SUPABASE_FALLBACKS } from './config.js?v=20';
+import { SUPABASE_URL, SUPABASE_ANON_KEY, SUPABASE_FALLBACKS } from './config.js?v=21';
 import qrcode from '../vendor/qrcode.mjs';
 
 // ---------- Conexión con reserva ----------
@@ -141,4 +141,27 @@ export function renderMonth(container, year, month, classes, selectedDay, onPick
     const cls = e.target.closest('[data-cls]');
     onPick(+b.dataset.d, cls ? +cls.dataset.cls : null);
   });
+}
+
+// ---------- Actualización automática ----------
+// Si hay una versión nueva publicada, la página se recarga sola (o avisa si se está usando).
+export function watchUpdates(canReload = () => true) {
+  const current = document.querySelector('.ver')?.textContent?.trim();
+  const check = async () => {
+    try {
+      const r = await fetch('version.txt?t=' + Date.now(), { cache: 'no-store' });
+      const v = (await r.text()).trim();
+      if (current && v && v !== current) {
+        if (canReload()) location.reload();
+        else if (!document.getElementById('updBar')) {
+          const b = document.createElement('button'); b.id = 'updBar'; b.className = 'upd-bar';
+          b.textContent = '🔄 Hay una versión nueva. Pulsa para actualizar'; b.onclick = () => location.reload();
+          document.body.appendChild(b);
+        }
+      }
+    } catch {}
+  };
+  setTimeout(check, 3000);
+  setInterval(check, 5 * 60000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) check(); });
 }

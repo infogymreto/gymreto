@@ -1,4 +1,4 @@
-import { sb, $, esc, REASONS, qrSig } from './common.js?v=20';
+import { sb, $, esc, REASONS, qrSig, watchUpdates } from './common.js?v=21';
 
 // La llave llega en el enlace (#k=...) y se guarda en este aparato
 const m = location.hash.match(/k=([a-f0-9]+)/);
@@ -208,3 +208,5 @@ keepAwake(); document.addEventListener('visibilitychange', () => { if (!document
 
 // Solo para pruebas automáticas
 if (new URLSearchParams(location.search).has('selftest')) window.__scan = onScan;
+
+watchUpdates(() => !busy);

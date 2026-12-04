@@ -1,4 +1,4 @@
-import { sb, $, esc, nl2br, fmtDate, fmtTime, fmtDateTime, MONTHS, toast, renderMonth, drawQR, testBases } from './common.js?v=20';
+import { sb, $, esc, nl2br, fmtDate, fmtTime, fmtDateTime, MONTHS, toast, renderMonth, drawQR, testBases, watchUpdates } from './common.js?v=21';
 
 let users = [];
 let current = null;
@@ -39,7 +39,34 @@ const addMonths = (s, n) => {
 const fd = s => s ? parse(s).toLocaleDateString('es-ES', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '—';
 const euro = n => (Number(n) || 0).toLocaleString('es-ES', { style: 'currency', currency: 'EUR' });
 const badge = st => { const [t, c] = STATUS[st] || STATUS.sin_cuota; return `<span class="tag ${c}">${t}</span>`; };
-let filter = '';
+let filter = '', entradasHoy = 0, cobradoMes = 0;
+const members = () => users.filter(u => !u.is_admin);
+
+// Contadores siempre al día (se recalculan cada vez que cambia algo)
+function drawStats() {
+  const m = members();
+  const n = f => f === '' ? m.length : f === 'sin_sesiones' ? m.filter(u => u.sessions <= 0).length : m.filter(u => u.pay_status === f).length;
+  $('#stats').innerHTML = `
+    <button class="card stat" data-f=""><strong>${m.length}</strong><span>Miembros</span></button>
+    <button class="card stat green" data-f="al_dia"><strong>${n('al_dia')}</strong><span>Al día</span></button>
+    <button class="card stat amber" data-f="vence_pronto"><strong>${n('vence_pronto')}</strong><span>Vence pronto</span></button>
+    <button class="card stat red" data-f="vencido"><strong>${n('vencido')}</strong><span>Vencidos</span></button>
+    <button class="card stat" data-f="sin_sesiones"><strong>${n('sin_sesiones')}</strong><span>Sin sesiones</span></button>
+    <div class="card stat"><strong>${entradasHoy}</strong><span>Entradas hoy</span></div>
+    <div class="card stat"><strong>${euro(cobradoMes)}</strong><span>Cobrado este mes</span></div>`;
+  $('#stats').querySelectorAll('[data-f]').forEach(b => b.onclick = () => setFilter(b.dataset.f));
+  document.querySelectorAll('#filterChips [data-f]').forEach(b => {
+    const label = { '': 'Todos', vencido: 'Vencidos', vence_pronto: 'Vence pronto', al_dia: 'Al día', sin_cuota: 'Sin cuota', sin_sesiones: 'Sin sesiones' }[b.dataset.f];
+    b.innerHTML = `${label} <span class="count">${n(b.dataset.f)}</span>`;
+  });
+}
+function setFilter(f) {
+  filter = f;
+  document.querySelectorAll('#filterChips [data-f]').forEach(x => x.classList.toggle('active', x.dataset.f === f));
+  drawUsers();
+}
+// Se actualiza solo cada minuto mientras el panel está abierto
+setInterval(() => { if (!document.hidden && !$('#tab-users').classList.contains('hidden') && !$('#userDlg').open) loadUsers(); }, 60000);
 
 async function loadUsers() {
   const monthStart = todayStr().slice(0, 8) + '01';
@@ -50,26 +77,17 @@ async function loadUsers() {
   ]);
   if (error) return toast(error.message, false);
   users = u || [];
-  const count = st => users.filter(x => x.pay_status === st).length;
-  const cobrado = (pays || []).reduce((a, p) => a + Number(p.amount), 0);
-  $('#stats').innerHTML = `
-    <div class="card stat"><strong>${users.length}</strong><span>Clientes</span></div>
-    <div class="card stat"><strong>${(e || []).length}</strong><span>Entradas hoy</span></div>
-    <div class="card stat red"><strong>${count('vencido')}</strong><span>Vencidos</span></div>
-    <div class="card stat amber"><strong>${count('vence_pronto')}</strong><span>Vence pronto</span></div>
-    <div class="card stat"><strong>${euro(cobrado)}</strong><span>Cobrado este mes</span></div>`;
+  entradasHoy = (e || []).length;
+  cobradoMes = (pays || []).reduce((a, p) => a + Number(p.amount), 0);
   $('#actList').innerHTML = [...new Set(users.map(x => x.activity).filter(Boolean))].map(a => `<option>${esc(a)}</option>`).join('');
   drawUsers();
 }
 
 $('#search').oninput = drawUsers;
-document.querySelectorAll('#filterChips [data-f]').forEach(b => b.onclick = () => {
-  filter = b.dataset.f;
-  document.querySelectorAll('#filterChips [data-f]').forEach(x => x.classList.toggle('active', x === b));
-  drawUsers();
-});
+document.querySelectorAll('#filterChips [data-f]').forEach(b => b.onclick = () => setFilter(b.dataset.f));
 
 function drawUsers() {
+  drawStats();
   const q = $('#search').value.toLowerCase().trim();
   const order = { vencido: 0, vence_pronto: 1, al_dia: 2, sin_cuota: 3 };
   const list = users
@@ -616,3 +634,5 @@ $('#dlYear').onclick = async () => {
   const y = ($('#payMonth').value || todayStr()).slice(0, 4);
   downloadCsv(await fetchPayments(`${y}-01-01`, `${+y + 1}-01-01`), `pagos-${y}.csv`);
 };
+
+watchUpdates(() => !document.querySelector('dialog[open]') && !document.activeElement?.matches('input,textarea,select'));

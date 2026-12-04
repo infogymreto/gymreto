@@ -1,4 +1,4 @@
-import { sb, $, esc, nl2br, fmtDate, fmtTime, fmtDateTime, MONTHS, REASONS, toast, drawQR, qrSig, connection } from './common.js?v=20';
+import { sb, $, esc, nl2br, fmtDate, fmtTime, fmtDateTime, MONTHS, REASONS, toast, drawQR, qrSig, connection, watchUpdates } from './common.js?v=21';
 
 let me = null;          // perfil
 let calY, calM, selDay; // calendario
@@ -389,3 +389,5 @@ $('#installBtn').onclick = async () => {
 };
 $('#iosClose').onclick = () => $('#iosDlg').close();
 $('#installClose').onclick = () => { localStorage.setItem('install_closed', '1'); hideInstall(); };
+
+watchUpdates(() => document.getElementById('qrBox').classList.contains('hidden') && !document.activeElement?.matches('input,textarea,select'));
