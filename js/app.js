@@ -1,4 +1,4 @@
-import { sb, $, esc, nl2br, fmtDate, fmtTime, fmtDateTime, MONTHS, REASONS, toast, renderMonth } from './common.js?v=13';
+import { sb, $, esc, nl2br, fmtDate, fmtTime, fmtDateTime, MONTHS, REASONS, toast } from './common.js?v=14';
 import QRCode from 'https://esm.sh/qrcode@1.5.4';
 
 let me = null;          // perfil
@@ -116,7 +116,7 @@ async function start() {
   $('#userName').textContent = me.first_name;
   $('#adminLink').classList.toggle('hidden', !me.is_admin);
   loadHome();
-  const now = new Date(); calY = now.getFullYear(); calM = now.getMonth(); selDay = now.getDate();
+  const now = new Date(); calY = now.getFullYear(); calM = now.getMonth(); selDay = null;
 }
 
 let status = { sessions: 0 };
@@ -218,49 +218,98 @@ function hideQR() {
 }
 
 // ---------------- Clases ----------------
+let classView = 'month';
 $('#prevM').onclick = () => { calM--; if (calM < 0) { calM = 11; calY--; } selDay = null; loadMonth(); };
 $('#nextM').onclick = () => { calM++; if (calM > 11) { calM = 0; calY++; } selDay = null; loadMonth(); };
+document.querySelectorAll('#viewSeg [data-view]').forEach(b => b.onclick = () => {
+  classView = b.dataset.view;
+  document.querySelectorAll('#viewSeg [data-view]').forEach(x => x.classList.toggle('active', x === b));
+  $('#viewMonth').classList.toggle('hidden', classView !== 'month');
+  $('#viewList').classList.toggle('hidden', classView !== 'list');
+  loadMonth();
+});
 
 async function loadMonth() {
+  if (classView === 'list') return loadUpcoming();
   $('#monthTitle').textContent = `${MONTHS[calM]} ${calY}`;
   const from = new Date(calY, calM, 1), to = new Date(calY, calM + 1, 1);
   const { data } = await sb.rpc('get_classes', { p_from: from.toISOString(), p_to: to.toISOString() });
   monthClasses = data || [];
+  // Si el día elegido no tiene clases, se elige el primer día con clases desde hoy
+  if (!selDay) {
+    const now = new Date();
+    const next = monthClasses.find(c => new Date(c.starts_at) >= new Date(now.getFullYear(), now.getMonth(), now.getDate()));
+    selDay = next ? new Date(next.starts_at).getDate() : (now.getMonth() === calM && now.getFullYear() === calY ? now.getDate() : 1);
+  }
   drawMonth();
 }
 
 function drawMonth() {
-  renderMonth($('#calendar'), calY, calM, monthClasses, selDay, d => { selDay = d; drawMonth(); });
-  drawDay();
+  const first = new Date(calY, calM, 1), days = new Date(calY, calM + 1, 0).getDate();
+  const offset = (first.getDay() + 6) % 7, today = new Date();
+  const byDay = {};
+  for (const c of monthClasses) (byDay[new Date(c.starts_at).getDate()] ||= []).push(c);
+  let html = ['L', 'M', 'X', 'J', 'V', 'S', 'D'].map(w => `<div class="wd">${w}</div>`).join('');
+  for (let i = 0; i < offset; i++) html += '<div></div>';
+  for (let d = 1; d <= days; d++) {
+    const list = byDay[d] || [];
+    const isToday = today.getFullYear() === calY && today.getMonth() === calM && today.getDate() === d;
+    const past = new Date(calY, calM, d, 23, 59) < today;
+    const mine = list.some(c => c.mine);
+    const dots = list.slice(0, 3).map(c => `<i class="dot${c.mine ? ' mine' : ''}"></i>`).join('');
+    html += `<button class="mday${isToday ? ' today' : ''}${d === selDay ? ' sel' : ''}${past ? ' past' : ''}${list.length ? ' has' : ''}${mine ? ' booked' : ''}" data-d="${d}">
+      <span>${d}</span><div class="dots">${dots}</div></button>`;
+  }
+  $('#calendar').innerHTML = html;
+  $('#calendar').querySelectorAll('.mday').forEach(b => b.onclick = () => { selDay = +b.dataset.d; drawMonth(); });
+  const day = new Date(calY, calM, selDay);
+  $('#dayTitle').textContent = cap(day.toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'long' }));
+  const list = monthClasses.filter(c => new Date(c.starts_at).getDate() === selDay);
+  $('#dayClasses').innerHTML = list.length ? list.map(classCard).join('') : '<div class="empty">No hay clases este día.</div>';
+  bindCards($('#dayClasses'));
 }
 
-function drawDay() {
-  if (!selDay) { $('#dayTitle').textContent = 'Elige un día'; $('#dayClasses').innerHTML = ''; return; }
-  const day = new Date(calY, calM, selDay);
-  $('#dayTitle').textContent = day.toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'long' });
-  const list = monthClasses.filter(c => new Date(c.starts_at).getDate() === selDay);
-  const now = Date.now();
-  $('#dayClasses').innerHTML = list.length ? list.map(c => {
-    const left = c.capacity - c.booked;
-    const past = new Date(c.starts_at) < now;
-    const btn = past ? '<span class="muted small">Finalizada</span>'
-      : c.mine ? `<button class="btn small ghost" data-cancel="${c.id}">Cancelar</button>`
-      : left > 0 ? `<button class="btn small primary" data-book="${c.id}">Apuntarme</button>`
-      : '<span class="tag">Completa</span>';
-    return `<div class="card class-item${c.mine ? ' mine' : ''}">
-      <div><b>${esc(c.title)}</b> <span class="muted">${fmtTime(c.starts_at)} · ${c.duration_min} min</span>
-      ${c.coach ? `<div class="small muted">Con ${esc(c.coach)}</div>` : ''}
-      ${c.description ? `<div class="small">${nl2br(c.description)}</div>` : ''}
-      ${left <= 0 && !c.mine ? '<div class="small"><span class="tag red">Completa</span></div>' : ''}</div>
-      <div>${btn}</div></div>`;
-  }).join('') : '<p class="muted">No hay clases este día.</p>';
-  $('#dayClasses').querySelectorAll('[data-book]').forEach(b => b.onclick = async () => {
+async function loadUpcoming() {
+  const now = new Date(), to = new Date(now.getTime() + 30 * 864e5);
+  const { data } = await sb.rpc('get_classes', { p_from: now.toISOString(), p_to: to.toISOString() });
+  const groups = {};
+  for (const c of data || []) (groups[new Date(c.starts_at).toDateString()] ||= []).push(c);
+  $('#upcoming').innerHTML = Object.values(groups).map(list => `
+    <h3 class="day-title">${cap(new Date(list[0].starts_at).toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'long' }))}</h3>
+    ${list.map(classCard).join('')}`).join('') || '<div class="empty">No hay clases programadas en los próximos 30 días.</div>';
+  bindCards($('#upcoming'));
+}
+
+const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
+
+function classCard(c) {
+  const start = new Date(c.starts_at), end = new Date(start.getTime() + c.duration_min * 60000);
+  const full = c.booked >= c.capacity, past = start < new Date();
+  const action = past ? '<span class="state muted">Finalizada</span>'
+    : c.mine ? `<span class="state ok">✓ Apuntado</span><button class="link small" data-cancel="${c.id}">Cancelar</button>`
+    : full ? '<span class="state full">Completa</span>'
+    : `<button class="btn small primary" data-book="${c.id}">Apuntarme</button>`;
+  return `<div class="ccard${c.mine ? ' mine' : ''}${past ? ' past' : ''}${full && !c.mine ? ' full' : ''}">
+    <div class="ctime"><b>${fmtTime(start)}</b><span>${fmtTime(end)}</span></div>
+    <div class="cbody">
+      <div class="ctitle">${esc(c.title)}</div>
+      <div class="cmeta">${c.duration_min} min${c.coach ? ` · ${esc(c.coach)}` : ''}</div>
+      ${c.description ? `<div class="cdesc">${nl2br(c.description)}</div>` : ''}
+    </div>
+    <div class="cact">${action}</div>
+  </div>`;
+}
+
+function bindCards(root) {
+  root.querySelectorAll('[data-book]').forEach(b => b.onclick = async () => {
+    b.disabled = true;
     const { data, error } = await sb.rpc('book_class', { p_class: +b.dataset.book });
     if (error || !data?.ok) toast(REASONS[data?.reason] || 'No se pudo reservar', false);
     else toast('¡Apuntado!');
     loadMonth();
   });
-  $('#dayClasses').querySelectorAll('[data-cancel]').forEach(b => b.onclick = async () => {
+  root.querySelectorAll('[data-cancel]').forEach(b => b.onclick = async () => {
+    if (b.dataset.confirm !== '1') { b.dataset.confirm = '1'; b.textContent = '¿Seguro?'; return; }
     await sb.from('bookings').delete().eq('class_id', +b.dataset.cancel).eq('user_id', me.id);
     toast('Reserva cancelada');
     loadMonth();
