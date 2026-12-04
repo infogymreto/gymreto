@@ -1,4 +1,4 @@
-import { sb, $, esc, nl2br, fmtDate, fmtTime, fmtDateTime, MONTHS, toast, renderMonth } from './common.js?v=12';
+import { sb, $, esc, nl2br, fmtDate, fmtTime, fmtDateTime, MONTHS, toast, renderMonth } from './common.js?v=13';
 import QRCode from 'https://esm.sh/qrcode@1.5.4';
 
 let users = [];
@@ -365,22 +365,55 @@ function confirmTwice(f, msg) {
   f.dataset.confirm = '1'; toast(msg, false); return false;
 }
 
+// Fechas de las clases a crear: días marcados durante N semanas desde la fecha inicial
+function classDates(f) {
+  const dateV = f.date.value, timeV = f.time.value;
+  if (!dateV || !timeV) return [];
+  const start = new Date(`${dateV}T${timeV}`);
+  const weeks = Math.max(1, +f.repeat.value || 1);
+  let days = [...f.querySelectorAll('[name=wd]:checked')].map(x => +x.value);
+  if (!days.length) days = [start.getDay()];
+  const out = [];
+  for (let i = 0; i < weeks * 7; i++) {
+    const d = new Date(start); d.setDate(d.getDate() + i);
+    if (days.includes(d.getDay())) out.push(d);
+  }
+  return out;
+}
+function classHint() {
+  const f = $('#classForm'), dates = classDates(f);
+  if (!dates.length) return;
+  const last = dates[dates.length - 1];
+  $('#classHint').textContent = dates.length === 1
+    ? `Se creará 1 clase el ${fdm(dates[0])}.`
+    : `Se crearán ${dates.length} clases, del ${fdm(dates[0])} al ${fdm(last)}.`;
+}
+$('#classForm').addEventListener('input', classHint);
+// Al elegir la fecha, marca su día de la semana si no hay ninguno marcado
+$('#classForm').date.addEventListener('change', e => {
+  const f = $('#classForm');
+  if (!f.querySelector('[name=wd]:checked') && e.target.value) {
+    const wd = new Date(e.target.value + 'T12:00').getDay();
+    f.querySelector(`[name=wd][value="${wd}"]`).checked = true;
+  }
+  classHint();
+});
+
 $('#classForm').onsubmit = async e => {
   e.preventDefault();
-  const f = new FormData(e.target);
-  const start = new Date(`${f.get('date')}T${f.get('time')}`);
-  const weeks = Math.max(1, +f.get('repeat') || 1);
-  const rows = [];
-  for (let i = 0; i < weeks; i++) {
-    const d = new Date(start); d.setDate(d.getDate() + 7 * i);
-    rows.push({ title: f.get('title').trim(), coach: f.get('coach').trim(), description: f.get('description').trim(),
-      starts_at: d.toISOString(), duration_min: +f.get('duration') || 60, capacity: +f.get('capacity') || 20 });
-  }
+  const form = e.target, f = new FormData(form);
+  const dates = classDates(form);
+  if (!dates.length) return toast('Elige día y hora', false);
+  if (dates.length > 150) return toast('Son demasiadas clases de golpe (máx. 150)', false);
+  const rows = dates.map(d => ({ title: f.get('title').trim(), coach: f.get('coach').trim(), description: f.get('description').trim(),
+    starts_at: d.toISOString(), duration_min: +f.get('duration') || 60, capacity: +f.get('capacity') || 20 }));
   const { error } = await sb.from('classes').insert(rows);
   if (error) return toast(error.message, false);
-  toast(weeks > 1 ? `${weeks} clases creadas` : 'Clase creada');
-  calY = start.getFullYear(); calM = start.getMonth(); selDay = start.getDate();
-  e.target.reset();
+  toast(rows.length > 1 ? `${rows.length} clases creadas` : 'Clase creada');
+  const first = dates[0];
+  calY = first.getFullYear(); calM = first.getMonth(); selDay = first.getDate();
+  form.reset();
+  $('#classHint').textContent = 'Marca los días (por ejemplo L, X y V) y cuántas semanas: se crean todas las clases de una vez.';
   loadMonth();
 };
 

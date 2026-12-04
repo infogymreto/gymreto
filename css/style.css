@@ -211,3 +211,11 @@ body.has-install #app { padding-bottom: 160px; }
 .edit-form h3 { margin-top: 0; }
 .brand img { width: 170px; height: 170px; border-radius: 50%; box-shadow: 0 0 40px rgba(255,196,0,.18); }
 .top img { width: 30px; height: 30px; object-fit: contain; }
+.weekdays-wrap { display: flex; flex-direction: column; gap: 6px; }
+.weekdays { display: flex; gap: 6px; flex-wrap: wrap; }
+.weekdays label { flex: none; }
+.weekdays input { position: absolute; opacity: 0; width: 0; height: 0; }
+.weekdays span { display: inline-flex; align-items: center; justify-content: center; width: 42px; height: 42px; border-radius: 50%;
+  border: 1.5px solid var(--line); background: #111; color: var(--text); font-weight: 700; cursor: pointer; user-select: none; }
+.weekdays input:checked + span { background: var(--accent); border-color: var(--accent); color: var(--ink); }
+.weekdays input:focus-visible + span { outline: 2px solid var(--accent2); }
