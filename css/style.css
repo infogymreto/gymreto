@@ -260,3 +260,10 @@ body.has-install #app { padding-bottom: 160px; }
 .state.ok { background: var(--red); color: #fff; }
 .state.full { background: #333; color: #ddd; }
 .state.muted { color: var(--muted); padding: 0; }
+.small-seg { margin: 0; }
+.small-seg label { flex: 1; display: block; color: inherit; }
+.small-seg input { position: absolute; opacity: 0; width: 0; height: 0; }
+.small-seg span { display: block; text-align: center; font-size: .85rem; padding: 9px 6px; border-radius: 9px; cursor: pointer; color: var(--muted); }
+.small-seg input:checked + span { background: var(--accent); color: var(--ink); font-weight: 700; }
+.only-series { display: flex; flex-direction: column; gap: 6px; }
+.only-series.hidden { display: none; }

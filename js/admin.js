@@ -1,4 +1,4 @@
-import { sb, $, esc, nl2br, fmtDate, fmtTime, fmtDateTime, MONTHS, toast, renderMonth } from './common.js?v=14';
+import { sb, $, esc, nl2br, fmtDate, fmtTime, fmtDateTime, MONTHS, toast, renderMonth } from './common.js?v=15';
 import QRCode from 'https://esm.sh/qrcode@1.5.4';
 
 let users = [];
@@ -257,12 +257,13 @@ async function notifyBooked(classIds, title, body) {
   return ids.length;
 }
 
-// Clases iguales siguientes (mismo nombre, mismo día de la semana y misma hora)
+// Serie: clases con el mismo nombre y la misma hora, desde el día de esta clase en adelante (cualquier día de la semana)
 async function sameSeries(c) {
-  const d0 = new Date(c.starts_at);
-  const { data } = await sb.from('classes').select('id, starts_at').eq('title', c.title).gte('starts_at', c.starts_at);
-  return (data || []).filter(x => { const d = new Date(x.starts_at); return d.getDay() === d0.getDay() && localTime(d) === localTime(d0); });
+  const d0 = new Date(c.starts_at), dayStart = new Date(d0.getFullYear(), d0.getMonth(), d0.getDate());
+  const { data } = await sb.from('classes').select('id, starts_at').eq('title', c.title).gte('starts_at', dayStart.toISOString()).order('starts_at');
+  return (data || []).filter(x => localTime(new Date(x.starts_at)) === localTime(d0));
 }
+const WD = [['1', 'L'], ['2', 'M'], ['3', 'X'], ['4', 'J'], ['5', 'V'], ['6', 'S'], ['0', 'D']];
 
 function drawDay() {
   if (!selDay) { $('#dayTitle').textContent = 'Elige un día'; $('#dayClasses').innerHTML = ''; return; }
@@ -279,9 +280,18 @@ function drawDay() {
     <form class="form edit-form hidden" data-form="${c.id}">
       <h3>Editar clase</h3>
       <label>Nombre<input name="title" value="${esc(c.title)}" required></label>
+      <div class="seg small-seg">
+        <label><input type="radio" name="mode" value="one" checked><span>Solo esta clase</span></label>
+        <label><input type="radio" name="mode" value="series"><span>Esta y las siguientes</span></label>
+      </div>
       <div class="row2">
-        <label>Día<input type="date" name="date" value="${localDate(d)}" required></label>
+        <label class="only-one">Día<input type="date" name="date" value="${localDate(d)}" required></label>
         <label>Hora<input type="time" name="time" value="${localTime(d)}" required></label>
+      </div>
+      <div class="only-series hidden">
+        <span class="muted small">Días de la semana de la serie</span>
+        <div class="weekdays">${WD.map(([v, l]) => `<label><input type="checkbox" name="wd" value="${v}"><span>${l}</span></label>`).join('')}</div>
+        <p class="muted small series-info"></p>
       </div>
       <div class="row2">
         <label>Duración (min)<input type="number" name="duration" value="${c.duration_min}" min="5"></label>
@@ -289,9 +299,8 @@ function drawDay() {
       </div>
       <label>Monitor<input name="coach" value="${esc(c.coach || '')}"></label>
       <label>Descripción<textarea name="description" rows="2">${esc(c.description || '')}</textarea></label>
-      <label class="check"><input type="checkbox" name="series"> Aplicar también a las siguientes clases iguales (mismo nombre, día de la semana y hora)</label>
       <label class="check"><input type="checkbox" name="notify" ${c.booked ? 'checked' : ''}> Avisar a los apuntados del cambio${c.booked ? ` (${c.booked})` : ''}</label>
-      <p class="muted small">Las personas apuntadas siguen apuntadas.</p>
+      <p class="muted small">Las personas apuntadas siguen apuntadas. Si quitas un día de la semana, esas clases se borran y se avisa a sus apuntados.</p>
       <div class="row-btns"><button class="btn primary">Guardar cambios</button><button type="button" class="btn ghost" data-cancel="${c.id}">Cancelar</button></div>
     </form></div>`; }).join('')
     || '<p class="muted">No hay clases este día.</p>';
@@ -301,36 +310,88 @@ function drawDay() {
     const f = $(`[data-form="${b.dataset.edit}"]`); f.classList.toggle('hidden'); f.title.focus();
   });
   $('#dayClasses').querySelectorAll('[data-cancel]').forEach(b => b.onclick = () => $(`[data-form="${b.dataset.cancel}"]`).classList.add('hidden'));
+  // Cambiar entre "solo esta" y "serie"
+  $('#dayClasses').querySelectorAll('[data-form]').forEach(f => {
+    const c = list.find(x => x.id == f.dataset.form);
+    f.querySelectorAll('[name=mode]').forEach(r => r.onchange = async () => {
+      const series = f.mode.value === 'series';
+      f.querySelector('.only-one').classList.toggle('hidden', series);
+      f.date.required = !series;
+      f.querySelector('.only-series').classList.toggle('hidden', !series);
+      if (series && !f._series) {
+        f._series = await sameSeries(c);
+        const days = new Set(f._series.map(x => String(new Date(x.starts_at).getDay())));
+        f.querySelectorAll('[name=wd]').forEach(x => { x.checked = days.has(x.value); });
+        const last = f._series[f._series.length - 1];
+        f.querySelector('.series-info').textContent = `La serie tiene ${f._series.length} clases, hasta el ${fdm(last.starts_at)}.`;
+      }
+    });
+  });
+
   $('#dayClasses').querySelectorAll('[data-form]').forEach(f => f.onsubmit = async e => {
     e.preventDefault();
     const c = list.find(x => x.id == f.dataset.form);
-    const oldStart = new Date(c.starts_at), newStart = new Date(`${f.date.value}T${f.time.value}`);
-    const delta = newStart - oldStart;
+    const series = f.mode.value === 'series';
+    const oldStart = new Date(c.starts_at);
+    const [hh, mm] = f.time.value.split(':').map(Number);
     const fields = { title: f.title.value.trim(), duration_min: +f.duration.value || 60, capacity: +f.capacity.value || 1,
       coach: f.coach.value.trim(), description: f.description.value.trim() };
     if (fields.capacity < c.booked && !confirmTwice(f, `Hay ${c.booked} apuntados y pones ${fields.capacity} plazas. Pulsa otra vez para guardar.`)) return;
     const btn = f.querySelector('button.primary'); btn.disabled = true;
-    const targets = f.series.checked ? await sameSeries(c) : [{ id: c.id, starts_at: c.starts_at }];
-    let err = null;
-    for (const t of targets) {
-      const { error } = await sb.from('classes').update({ ...fields, starts_at: new Date(new Date(t.starts_at).getTime() + delta).toISOString() }).eq('id', t.id);
-      if (error) { err = error; break; }
+    const at = d => { const x = new Date(d); x.setHours(hh, mm, 0, 0); return x; };
+    let updated = 0, removed = [], added = 0, err = null, newStart;
+
+    if (!series) {
+      newStart = new Date(`${f.date.value}T${f.time.value}`);
+      const { error } = await sb.from('classes').update({ ...fields, starts_at: newStart.toISOString() }).eq('id', c.id);
+      err = error; updated = 1;
+    } else {
+      const all = f._series || await sameSeries(c);
+      const newDays = [...f.querySelectorAll('[name=wd]:checked')].map(x => +x.value);
+      if (!newDays.length) { btn.disabled = false; return toast('Marca al menos un día de la semana', false); }
+      const oldDays = new Set(all.map(x => new Date(x.starts_at).getDay()));
+      const keep = all.filter(x => newDays.includes(new Date(x.starts_at).getDay()));
+      removed = all.filter(x => !newDays.includes(new Date(x.starts_at).getDay()));
+      for (const t of keep) {
+        const { error } = await sb.from('classes').update({ ...fields, starts_at: at(t.starts_at).toISOString() }).eq('id', t.id);
+        if (error) { err = error; break; }
+        updated++;
+      }
+      // Días nuevos: se crean clases hasta el final de la serie
+      const lastDay = new Date(all[all.length - 1].starts_at);
+      const rows = [];
+      for (let d = new Date(oldStart.getFullYear(), oldStart.getMonth(), oldStart.getDate()); d <= lastDay; d.setDate(d.getDate() + 1)) {
+        if (newDays.includes(d.getDay()) && !oldDays.has(d.getDay())) rows.push({ ...fields, starts_at: at(d).toISOString() });
+      }
+      if (!err && rows.length) { const { error } = await sb.from('classes').insert(rows); err = error; added = rows.length; }
+      // Días quitados: avisar y borrar
+      if (!err && removed.length) {
+        if (f.notify.checked) await notifyBooked(removed.map(x => x.id), `Cambio de días: ${c.title}`,
+          `La clase ${c.title} cambia de días. Tu reserva de un día que ya no tiene clase se ha anulado. Mira el calendario y apúntate en los nuevos días.`);
+        const { error } = await sb.from('classes').delete().in('id', removed.map(x => x.id)); err = error;
+      }
+      newStart = at(keep[0]?.starts_at || oldStart);
+      f._keepIds = keep.map(x => x.id);
     }
     btn.disabled = false;
     if (err) return toast(err.message, false);
+
     let avisados = 0;
     if (f.notify.checked) {
       const changes = [];
       if (fields.title !== c.title) changes.push(`ahora se llama ${fields.title}`);
-      if (delta) changes.push(f.series.checked && targets.length > 1
-        ? `nuevo horario: ${fdm(newStart)} a las ${localTime(newStart)} (y las siguientes igual)`
-        : `nuevo día y hora: ${fdm(newStart)} a las ${localTime(newStart)}`);
+      if (localTime(newStart) !== localTime(oldStart)) changes.push(`nueva hora: ${localTime(newStart)}`);
+      if (!series && localDate(newStart) !== localDate(oldStart)) changes.push(`nuevo día: ${fdm(newStart)}`);
       if (fields.coach !== (c.coach || '') && fields.coach) changes.push(`monitor: ${fields.coach}`);
       if (fields.duration_min !== c.duration_min) changes.push(`duración: ${fields.duration_min} min`);
-      if (changes.length) avisados = await notifyBooked(targets.map(t => t.id), `Cambio en la clase ${c.title}`,
-        `La clase ${c.title} del ${fdm(oldStart)} a las ${localTime(oldStart)} ha cambiado: ${changes.join(', ')}.`);
+      if (changes.length) avisados = await notifyBooked(series ? f._keepIds : [c.id], `Cambio en la clase ${c.title}`,
+        series ? `La clase ${c.title} ha cambiado desde el ${fdm(oldStart)}: ${changes.join(', ')}.`
+               : `La clase ${c.title} del ${fdm(oldStart)} a las ${localTime(oldStart)} ha cambiado: ${changes.join(', ')}.`);
     }
-    toast(`${targets.length > 1 ? targets.length + ' clases actualizadas' : 'Clase actualizada'}${avisados ? ` · avisados ${avisados}` : ''}`);
+    const parts = [`${updated} actualizada${updated === 1 ? '' : 's'}`];
+    if (added) parts.push(`${added} nueva${added === 1 ? '' : 's'}`);
+    if (removed.length) parts.push(`${removed.length} borrada${removed.length === 1 ? '' : 's'}`);
+    toast(`Clases: ${parts.join(', ')}${avisados ? ` · avisados ${avisados}` : ''}`);
     calY = newStart.getFullYear(); calM = newStart.getMonth(); selDay = newStart.getDate();
     loadMonth();
   });
