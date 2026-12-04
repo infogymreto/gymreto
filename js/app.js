@@ -1,4 +1,4 @@
-import { sb, $, esc, nl2br, fmtDate, fmtTime, fmtDateTime, MONTHS, REASONS, toast, renderMonth } from './common.js?v=11';
+import { sb, $, esc, nl2br, fmtDate, fmtTime, fmtDateTime, MONTHS, REASONS, toast, renderMonth } from './common.js?v=12';
 import QRCode from 'https://esm.sh/qrcode@1.5.4';
 
 let me = null;          // perfil

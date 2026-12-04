@@ -1,4 +1,4 @@
-import { sb, $, esc, nl2br, fmtDate, fmtTime, fmtDateTime, MONTHS, toast, renderMonth } from './common.js?v=11';
+import { sb, $, esc, nl2br, fmtDate, fmtTime, fmtDateTime, MONTHS, toast, renderMonth } from './common.js?v=12';
 import QRCode from 'https://esm.sh/qrcode@1.5.4';
 
 let users = [];
@@ -243,36 +243,126 @@ async function loadMonth() {
   drawDay();
 }
 
+const pad = n => String(n).padStart(2, '0');
+const localDate = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const localTime = d => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+const fdm = d => new Date(d).toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'long' });
+
+// Avisa (en la app y por correo) a los apuntados de unas clases
+async function notifyBooked(classIds, title, body) {
+  if (!classIds.length) return 0;
+  const { data } = await sb.from('bookings').select('user_id').in('class_id', classIds);
+  const ids = [...new Set((data || []).map(x => x.user_id))];
+  if (ids.length) await sb.from('notifications').insert(ids.map(user_id => ({ title, body, user_id })));
+  return ids.length;
+}
+
+// Clases iguales siguientes (mismo nombre, mismo día de la semana y misma hora)
+async function sameSeries(c) {
+  const d0 = new Date(c.starts_at);
+  const { data } = await sb.from('classes').select('id, starts_at').eq('title', c.title).gte('starts_at', c.starts_at);
+  return (data || []).filter(x => { const d = new Date(x.starts_at); return d.getDay() === d0.getDay() && localTime(d) === localTime(d0); });
+}
+
 function drawDay() {
   if (!selDay) { $('#dayTitle').textContent = 'Elige un día'; $('#dayClasses').innerHTML = ''; return; }
   $('#dayTitle').textContent = new Date(calY, calM, selDay).toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'long' });
   const list = monthClasses.filter(c => new Date(c.starts_at).getDate() === selDay);
-  $('#dayClasses').innerHTML = list.map(c => `<div class="card class-item">
-    <div><b>${esc(c.title)}</b> <span class="muted">${fmtTime(c.starts_at)} · ${c.duration_min} min</span>
-    <div class="small muted">${c.booked}/${c.capacity} apuntados${c.coach ? ' · ' + esc(c.coach) : ''}</div>
-    <div class="small attendees" id="att-${c.id}"></div></div>
-    <div class="col"><button class="btn small ghost" data-att="${c.id}">Apuntados</button>
-    <button class="btn small danger" data-del="${c.id}">Borrar</button></div></div>`).join('')
+  $('#dayClasses').innerHTML = list.map(c => { const d = new Date(c.starts_at); return `<div class="card class-item-wrap" data-id="${c.id}">
+    <div class="class-item">
+      <div><b>${esc(c.title)}</b> <span class="muted">${fmtTime(c.starts_at)} · ${c.duration_min} min</span>
+      <div class="small muted">${c.booked}/${c.capacity} apuntados${c.coach ? ' · ' + esc(c.coach) : ''}</div>
+      <div class="small attendees" id="att-${c.id}"></div></div>
+      <div class="col"><button class="btn small primary" data-edit="${c.id}">✏️ Editar</button>
+      <button class="btn small danger" data-del="${c.id}">Borrar</button></div>
+    </div>
+    <form class="form edit-form hidden" data-form="${c.id}">
+      <h3>Editar clase</h3>
+      <label>Nombre<input name="title" value="${esc(c.title)}" required></label>
+      <div class="row2">
+        <label>Día<input type="date" name="date" value="${localDate(d)}" required></label>
+        <label>Hora<input type="time" name="time" value="${localTime(d)}" required></label>
+      </div>
+      <div class="row2">
+        <label>Duración (min)<input type="number" name="duration" value="${c.duration_min}" min="5"></label>
+        <label>Plazas<input type="number" name="capacity" value="${c.capacity}" min="1"></label>
+      </div>
+      <label>Monitor<input name="coach" value="${esc(c.coach || '')}"></label>
+      <label>Descripción<textarea name="description" rows="2">${esc(c.description || '')}</textarea></label>
+      <label class="check"><input type="checkbox" name="series"> Aplicar también a las siguientes clases iguales (mismo nombre, día de la semana y hora)</label>
+      <label class="check"><input type="checkbox" name="notify" ${c.booked ? 'checked' : ''}> Avisar a los apuntados del cambio${c.booked ? ` (${c.booked})` : ''}</label>
+      <p class="muted small">Las personas apuntadas siguen apuntadas.</p>
+      <div class="row-btns"><button class="btn primary">Guardar cambios</button><button type="button" class="btn ghost" data-cancel="${c.id}">Cancelar</button></div>
+    </form></div>`; }).join('')
     || '<p class="muted">No hay clases este día.</p>';
+
+  // Editar
+  $('#dayClasses').querySelectorAll('[data-edit]').forEach(b => b.onclick = () => {
+    const f = $(`[data-form="${b.dataset.edit}"]`); f.classList.toggle('hidden'); f.title.focus();
+  });
+  $('#dayClasses').querySelectorAll('[data-cancel]').forEach(b => b.onclick = () => $(`[data-form="${b.dataset.cancel}"]`).classList.add('hidden'));
+  $('#dayClasses').querySelectorAll('[data-form]').forEach(f => f.onsubmit = async e => {
+    e.preventDefault();
+    const c = list.find(x => x.id == f.dataset.form);
+    const oldStart = new Date(c.starts_at), newStart = new Date(`${f.date.value}T${f.time.value}`);
+    const delta = newStart - oldStart;
+    const fields = { title: f.title.value.trim(), duration_min: +f.duration.value || 60, capacity: +f.capacity.value || 1,
+      coach: f.coach.value.trim(), description: f.description.value.trim() };
+    if (fields.capacity < c.booked && !confirmTwice(f, `Hay ${c.booked} apuntados y pones ${fields.capacity} plazas. Pulsa otra vez para guardar.`)) return;
+    const btn = f.querySelector('button.primary'); btn.disabled = true;
+    const targets = f.series.checked ? await sameSeries(c) : [{ id: c.id, starts_at: c.starts_at }];
+    let err = null;
+    for (const t of targets) {
+      const { error } = await sb.from('classes').update({ ...fields, starts_at: new Date(new Date(t.starts_at).getTime() + delta).toISOString() }).eq('id', t.id);
+      if (error) { err = error; break; }
+    }
+    btn.disabled = false;
+    if (err) return toast(err.message, false);
+    let avisados = 0;
+    if (f.notify.checked) {
+      const changes = [];
+      if (fields.title !== c.title) changes.push(`ahora se llama ${fields.title}`);
+      if (delta) changes.push(f.series.checked && targets.length > 1
+        ? `nuevo horario: ${fdm(newStart)} a las ${localTime(newStart)} (y las siguientes igual)`
+        : `nuevo día y hora: ${fdm(newStart)} a las ${localTime(newStart)}`);
+      if (fields.coach !== (c.coach || '') && fields.coach) changes.push(`monitor: ${fields.coach}`);
+      if (fields.duration_min !== c.duration_min) changes.push(`duración: ${fields.duration_min} min`);
+      if (changes.length) avisados = await notifyBooked(targets.map(t => t.id), `Cambio en la clase ${c.title}`,
+        `La clase ${c.title} del ${fdm(oldStart)} a las ${localTime(oldStart)} ha cambiado: ${changes.join(', ')}.`);
+    }
+    toast(`${targets.length > 1 ? targets.length + ' clases actualizadas' : 'Clase actualizada'}${avisados ? ` · avisados ${avisados}` : ''}`);
+    calY = newStart.getFullYear(); calM = newStart.getMonth(); selDay = newStart.getDate();
+    loadMonth();
+  });
+
+  // Borrar (avisa a los apuntados)
   $('#dayClasses').querySelectorAll('[data-del]').forEach(b => b.onclick = async () => {
-    if (b.dataset.confirm !== '1') { b.dataset.confirm = '1'; b.textContent = '¿Seguro?'; return; }
-    await sb.from('classes').delete().eq('id', +b.dataset.del);
+    const c = list.find(x => x.id == b.dataset.del);
+    if (b.dataset.confirm !== '1') { b.dataset.confirm = '1'; b.textContent = c.booked ? `¿Seguro? Se avisará a ${c.booked}` : '¿Seguro?'; return; }
+    if (c.booked) await notifyBooked([c.id], `Clase cancelada: ${c.title}`,
+      `La clase ${c.title} del ${fdm(c.starts_at)} a las ${fmtTime(c.starts_at)} se ha cancelado. Disculpa las molestias.`);
+    await sb.from('classes').delete().eq('id', c.id);
     toast('Clase borrada'); loadMonth();
   });
+
   const showAtt = async id => {
     const box = $('#att-' + id);
     if (!box) return;
     const { data } = await sb.from('bookings').select('profiles(first_name,last_name,phone)').eq('class_id', id);
     box.innerHTML = (data || []).map((x, i) => `${i + 1}. ${esc(x.profiles.first_name)} ${esc(x.profiles.last_name)} <span class="muted">(${esc(x.profiles.phone)})</span>`).join('<br>') || 'Nadie apuntado todavía.';
   };
-  $('#dayClasses').querySelectorAll('[data-att]').forEach(b => b.onclick = () => showAtt(+b.dataset.att));
   // Al pulsar el día se abren las listas de apuntados
   list.forEach(c => showAtt(c.id));
   if (focusCls) {
-    const el = $('#att-' + focusCls)?.closest('.class-item');
+    const el = $(`.class-item-wrap[data-id="${focusCls}"]`);
     if (el) { el.classList.add('focus'); el.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
     focusCls = null;
   }
+}
+
+function confirmTwice(f, msg) {
+  if (f.dataset.confirm === '1') { f.dataset.confirm = ''; return true; }
+  f.dataset.confirm = '1'; toast(msg, false); return false;
 }
 
 $('#classForm').onsubmit = async e => {

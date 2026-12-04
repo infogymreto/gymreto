@@ -6,18 +6,18 @@
   <meta name="theme-color" content="#0a0a0a">
   <title>GymReto</title>
   <link rel="manifest" href="manifest.json">
-  <link rel="icon" href="icon.svg">
+  <link rel="icon" href="favicon.png">
   <link rel="apple-touch-icon" href="apple-touch-icon.png">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
   <meta name="apple-mobile-web-app-title" content="GymReto">
-  <link rel="stylesheet" href="css/style.css?v=11">
+  <link rel="stylesheet" href="css/style.css?v=12">
 </head>
 <body>
   <!-- Acceso / registro -->
   <section id="auth" class="screen hidden">
-    <div class="brand"><img src="icon.svg" alt=""><h1>Gym<span>Reto</span></h1></div>
+    <div class="brand"><img src="logo.png" alt="GymReto Training Center"></div>
     <div class="tabs-inline">
       <button data-auth="login" class="active">Entrar</button>
       <button data-auth="register">Registrarme</button>
@@ -45,7 +45,7 @@
   <!-- App -->
   <section id="app" class="screen hidden">
     <header class="top">
-      <img src="icon.svg" alt="">
+      <img src="helmet.png" alt="">
       <strong>GymReto</strong>
       <span class="spacer"></span>
       <a id="adminLink" class="chip hidden" href="admin.html">Panel jefe</a>
@@ -134,7 +134,7 @@
     function showErr(m) { var d = document.getElementById('jsErr') || document.body.appendChild(Object.assign(document.createElement('div'), { id: 'jsErr' }));
       d.textContent = 'Error: ' + m; }
   </script>
-  <div class="ver">v11</div>
-  <script type="module" src="js/app.js?v=11"></script>
+  <div class="ver">v12</div>
+  <script type="module" src="js/app.js?v=12"></script>
 </body>
 </html>
