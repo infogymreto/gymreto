@@ -7,7 +7,7 @@
   <title>GymReto · Panel del jefe</title>
   <link rel="icon" href="favicon.png">
   <link rel="apple-touch-icon" href="apple-touch-icon.png">
-  <link rel="stylesheet" href="css/style.css?v=19">
+  <link rel="stylesheet" href="css/style.css?v=20">
 </head>
 <body class="admin">
   <div id="denied" class="screen hidden">
@@ -24,6 +24,7 @@
     <nav class="admin-tabs">
       <button data-tab="users" class="active">Usuarios</button>
       <button data-tab="classes">Clases</button>
+      <button data-tab="payments">Pagos</button>
       <button data-tab="notices">Avisos</button>
       <button data-tab="content">Contenido</button>
       <button data-tab="door">Puerta</button>
@@ -87,6 +88,24 @@
         <div id="calendar" class="calendar"></div>
         <h3 id="dayTitle"></h3>
         <div id="dayClasses" class="list"></div>
+      </div>
+
+      <!-- Historial de pagos -->
+      <div id="tab-payments" class="tab hidden">
+        <div class="card pay-filters">
+          <label>Mes<input type="month" id="payMonth"></label>
+          <label>Método<select id="payMethod"><option value="">Todos</option><option>efectivo</option><option>tarjeta</option><option>bizum</option><option>transferencia</option></select></label>
+          <label class="grow">Buscar cliente<input id="paySearch" placeholder="Nombre o teléfono"></label>
+        </div>
+        <div class="stats" id="payStats"></div>
+        <div class="row-btns wrap">
+          <button class="btn primary small" id="dlMonth">⬇️ Descargar mes (Excel)</button>
+          <button class="btn ghost small" id="dlYear">⬇️ Descargar año completo</button>
+        </div>
+        <div class="table-wrap"><table id="payTable"><thead><tr>
+          <th>Fecha</th><th>Cliente</th><th>Concepto</th><th>Sesiones</th><th>Método</th><th>Importe</th><th>Pagado hasta</th>
+        </tr></thead><tbody></tbody></table></div>
+        <p class="muted small">Solo se carga el mes elegido, así la web va rápida aunque haya años de pagos. El día 1 de cada mes te llega por correo el resumen del mes anterior con el Excel adjunto.</p>
       </div>
 
       <!-- Avisos -->
@@ -168,6 +187,8 @@
             <label>Fecha de pago<input type="date" name="paid_on" required></label>
             <label>Pagado hasta (próximo pago)<input type="date" name="until" required></label>
           </div>
+          <label>Método de pago
+            <select name="method"><option>efectivo</option><option>tarjeta</option><option>bizum</option><option>transferencia</option></select></label>
           <label class="check"><input type="checkbox" name="withSessions" checked> Añadir sesiones con este pago</label>
           <div class="row2" id="paySessionsRow">
             <label>Nº de sesiones<input type="number" name="sessions" value="8" min="1"></label>
@@ -239,8 +260,8 @@
     function showErr(m) { var d = document.getElementById('jsErr') || document.body.appendChild(Object.assign(document.createElement('div'), { id: 'jsErr' }));
       d.textContent = 'Error: ' + m; }
   </script>
-  <div class="ver">v19</div>
+  <div class="ver">v20</div>
   <script src="vendor/supabase.js"></script>
-  <script type="module" src="js/admin.js?v=19"></script>
+  <script type="module" src="js/admin.js?v=20"></script>
 </body>
 </html>

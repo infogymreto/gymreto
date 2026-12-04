@@ -251,14 +251,24 @@ begin
 end $$;
 grant execute on function public.add_sessions(uuid, int, date, date) to authenticated;
 
+-- Datos extra de cada pago (para el historial)
+alter table public.payments add column if not exists method   text not null default 'efectivo';
+alter table public.payments add column if not exists sessions int  not null default 0;
+alter table public.payments add column if not exists concept  text not null default '';
+create index if not exists payments_paid_on on public.payments (paid_on);
+
 -- El jefe registra un pago: renueva la cuota y, si quiere, añade el bono de sesiones
+drop function if exists public.record_payment(uuid, numeric, date, date, int, date, text);
 create or replace function public.record_payment(p_user uuid, p_amount numeric, p_paid_on date,
-  p_period_to date, p_sessions int, p_sessions_from date, p_note text default '')
+  p_period_to date, p_sessions int, p_sessions_from date, p_note text default '', p_method text default 'efectivo')
 returns json language plpgsql security definer set search_path = public as $$
+declare v_concept text;
 begin
   if not public.is_admin() then raise exception 'solo_admin'; end if;
-  insert into payments (user_id, amount, paid_on, period_to, note)
-  values (p_user, coalesce(p_amount, 0), coalesce(p_paid_on, today_es()), p_period_to, coalesce(p_note, ''));
+  select coalesce(nullif(activity, ''), 'Cuota') || coalesce(' ' || nullif(group_days, ''), '') into v_concept from profiles where id = p_user;
+  insert into payments (user_id, amount, paid_on, period_to, note, method, sessions, concept)
+  values (p_user, coalesce(p_amount, 0), coalesce(p_paid_on, today_es()), p_period_to, coalesce(p_note, ''),
+          coalesce(nullif(p_method, ''), 'efectivo'), greatest(coalesce(p_sessions, 0), 0), coalesce(v_concept, 'Cuota'));
   update profiles set next_payment = p_period_to,
     start_date = coalesce(start_date, coalesce(p_sessions_from, p_paid_on, today_es()))
   where id = p_user;
@@ -270,7 +280,7 @@ begin
   end if;
   return json_build_object('ok', true, 'sessions', available_sessions(p_user));
 end $$;
-grant execute on function public.record_payment(uuid, numeric, date, date, int, date, text) to authenticated;
+grant execute on function public.record_payment(uuid, numeric, date, date, int, date, text, text) to authenticated;
 
 -- Lista de clientes para el panel del jefe
 drop function if exists public.admin_users();
@@ -515,7 +525,9 @@ $$;
 revoke all on function public.setting(text) from public, anon, authenticated;
 
 -- Envía un correo con Resend o Brevo (el que esté configurado)
-create or replace function public.send_email(p_to text, p_name text, p_subject text, p_text text, p_image text default null)
+drop function if exists public.send_email(text, text, text, text, text);
+create or replace function public.send_email(p_to text, p_name text, p_subject text, p_text text, p_image text default null,
+  p_file_name text default null, p_file_b64 text default null)
 returns boolean language plpgsql security definer set search_path = public as $$
 declare v_key text := setting('brevo_api_key'); v_resend text := setting('resend_api_key');
         v_from text := setting('email_from');
@@ -538,7 +550,9 @@ begin
         'from', v_name || ' <' || v_from || '>',
         'to', jsonb_build_array(p_to),
         'subject', p_subject,
-        'html', v_html));
+        'html', v_html)
+        || case when p_file_b64 is not null then jsonb_build_object('attachments',
+             jsonb_build_array(jsonb_build_object('filename', p_file_name, 'content', p_file_b64))) else '{}'::jsonb end);
     return true;
   end if;
   -- Brevo
@@ -549,13 +563,15 @@ begin
       'sender', jsonb_build_object('email', v_from, 'name', coalesce(nullif(setting('email_from_name'), ''), 'GymReto')),
       'to', jsonb_build_array(jsonb_build_object('email', p_to, 'name', coalesce(nullif(p_name, ''), p_to))),
       'subject', p_subject,
-      'htmlContent', v_html));
+      'htmlContent', v_html)
+      || case when p_file_b64 is not null then jsonb_build_object('attachment',
+           jsonb_build_array(jsonb_build_object('name', p_file_name, 'content', p_file_b64))) else '{}'::jsonb end);
   return true;
 exception when others then
   raise notice 'No se pudo enviar el correo: %', sqlerrm;
   return false;
 end $$;
-revoke all on function public.send_email(text, text, text, text, text) from public, anon, authenticated;
+revoke all on function public.send_email(text, text, text, text, text, text, text) from public, anon, authenticated;
 
 -- Cada aviso automático (y los avisos del jefe a un cliente concreto) se envía también por correo
 create or replace function public.notify_by_email()
@@ -703,3 +719,50 @@ returns text language sql stable security definer set search_path = public as $$
 $$;
 revoke all on function public.my_qr_secret() from public, anon;
 grant execute on function public.my_qr_secret() to authenticated;
+
+
+-- =====================================================================
+-- Historial de pagos: resumen mensual por correo (día 1 de cada mes, con Excel adjunto)
+-- =====================================================================
+create or replace function public.payments_csv(p_from date, p_to date)
+returns text language sql stable security definer set search_path = public as $$
+  select 'Fecha;Cliente;Teléfono;Concepto;Sesiones;Método;Importe;Pagado hasta' || E'\r\n' ||
+    coalesce(string_agg(
+      to_char(pay.paid_on, 'DD/MM/YYYY') || ';' ||
+      replace(p.first_name || ' ' || p.last_name, ';', ',') || ';' || replace(p.phone, ';', ',') || ';' ||
+      replace(pay.concept, ';', ',') || ';' || pay.sessions || ';' || pay.method || ';' ||
+      replace(to_char(pay.amount, 'FM999990.00'), '.', ',') || ';' || coalesce(to_char(pay.period_to, 'DD/MM/YYYY'), ''),
+      E'\r\n' order by pay.paid_on, p.first_name), '') || E'\r\n;;;;;Total;' ||
+    replace(to_char(coalesce(sum(pay.amount), 0), 'FM9999990.00'), '.', ',') || ';'
+  from payments pay join profiles p on p.id = pay.user_id
+  where pay.paid_on >= p_from and pay.paid_on < p_to;
+$$;
+revoke all on function public.payments_csv(date, date) from public, anon, authenticated;
+
+create or replace function public.monthly_payments_report()
+returns int language plpgsql security definer set search_path = public as $$
+declare v_from date := (date_trunc('month', today_es()) - interval '1 month')::date;
+        v_to date := date_trunc('month', today_es())::date;
+        v_csv text; v_total numeric; v_n int; v_b64 text; a record; sent int := 0;
+        v_mes text := to_char(v_from, 'MM-YYYY');
+begin
+  select coalesce(sum(amount), 0), count(*) into v_total, v_n from payments where paid_on >= v_from and paid_on < v_to;
+  v_csv := payments_csv(v_from, v_to);
+  v_b64 := replace(encode(convert_to(chr(65279) || v_csv, 'UTF8'), 'base64'), E'\n', '');
+  for a in select email, first_name from profiles where is_admin and email <> '' loop
+    perform send_email(a.email, a.first_name, 'Pagos de ' || v_mes,
+      'Resumen de ' || v_mes || ': ' || v_n || ' pagos, total ' || replace(to_char(v_total, 'FM9999990.00'), '.', ',') || ' €.' ||
+      E'\nTienes el detalle en el archivo adjunto (se abre con Excel) y en el panel, en Pagos.',
+      null, 'pagos-' || v_mes || '.csv', v_b64);
+    sent := sent + 1;
+  end loop;
+  return sent;
+end $$;
+revoke all on function public.monthly_payments_report() from public, anon, authenticated;
+
+do $$
+begin
+  perform cron.schedule('gymreto-pagos-mensual', '0 7 1 * *', 'select public.monthly_payments_report()');
+exception when others then
+  raise notice 'No se pudo programar el resumen mensual: %', sqlerrm;
+end $$;

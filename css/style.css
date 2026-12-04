@@ -279,3 +279,6 @@ body.door.cam-front #reader video { transform: scaleX(-1); }
 .offline-bar { margin-top: 10px; padding: 10px 12px; border-radius: 12px; background: #1a1a1a; border: 1px dashed var(--muted); font-size: .85rem; color: var(--muted); }
 .net { font-size: .72rem; text-align: right; margin-top: 2px; }
 .net.on { color: var(--green); } .net.off { color: var(--accent); }
+.pay-filters { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; }
+.pay-filters label { flex: 0 1 180px; } .pay-filters label.grow { flex: 1 1 220px; }
+.row-btns.wrap { flex-wrap: wrap; margin: 12px 0; }

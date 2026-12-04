@@ -1,4 +1,4 @@
-import { sb, $, esc, nl2br, fmtDate, fmtTime, fmtDateTime, MONTHS, toast, renderMonth, drawQR, testBases } from './common.js?v=19';
+import { sb, $, esc, nl2br, fmtDate, fmtTime, fmtDateTime, MONTHS, toast, renderMonth, drawQR, testBases } from './common.js?v=20';
 
 let users = [];
 let current = null;
@@ -18,7 +18,7 @@ if (!prof?.is_admin) {
 document.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => {
   document.querySelectorAll('[data-tab]').forEach(x => x.classList.toggle('active', x === b));
   document.querySelectorAll('.tab').forEach(t => t.classList.toggle('hidden', t.id !== 'tab-' + b.dataset.tab));
-  ({ users: loadUsers, classes: loadMonth, notices: loadNotices, content: loadContent, door: loadDoor })[b.dataset.tab]();
+  ({ users: loadUsers, classes: loadMonth, payments: loadPayments, notices: loadNotices, content: loadContent, door: loadDoor })[b.dataset.tab]();
 });
 
 // ---------- Usuarios ----------
@@ -149,7 +149,7 @@ async function loadUserDetail() {
     refreshCurrent();
   });
   $('#uPayments').innerHTML = (pays || []).map(p => `<div class="item"><div><b>${euro(p.amount)}</b>
-      <span class="muted small">pagado el ${fd(p.paid_on)}${p.period_to ? ` · hasta ${fd(p.period_to)}` : ''}</span></div>
+      <span class="muted small">${esc(p.method || '')} · pagado el ${fd(p.paid_on)}${p.period_to ? ` · hasta ${fd(p.period_to)}` : ''}</span></div>
       <button class="btn small danger" data-delpay="${p.id}">Borrar</button></div>`).join('') || '<p class="muted">Sin pagos registrados.</p>';
   $('#uPayments').querySelectorAll('[data-delpay]').forEach(b => b.onclick = async () => {
     if (b.dataset.confirm !== '1') { b.dataset.confirm = '1'; b.textContent = '¿Seguro?'; return; }
@@ -178,7 +178,7 @@ $('#payForm').onsubmit = async e => {
   const f = e.target;
   const { error } = await sb.rpc('record_payment', {
     p_user: current.id, p_amount: +f.amount.value || 0, p_paid_on: f.paid_on.value, p_period_to: f.until.value,
-    p_sessions: f.withSessions.checked ? (+f.sessions.value || 0) : 0, p_sessions_from: f.from.value || f.paid_on.value, p_note: '',
+    p_sessions: f.withSessions.checked ? (+f.sessions.value || 0) : 0, p_sessions_from: f.from.value || f.paid_on.value, p_note: '', p_method: f.method.value,
   });
   if (error) return toast(error.message, false);
   toast('Pago registrado');
@@ -562,4 +562,57 @@ $('#testConn').onclick = async () => {
   $('#connResult').innerHTML = res.map(r => `<div class="item"><div><b>${r.main ? 'Directa (Supabase)' : 'Reserva'}</b>
     <div class="small muted">${esc(r.url)}</div></div>
     <span class="tag ${r.ok ? 'green' : 'red'}">${r.ok ? `OK · ${r.ms} ms` : 'Falla' + (r.status ? ` (${r.status})` : '')}</span></div>`).join('');
+};
+
+// ---------- Historial de pagos ----------
+let payRows = [];
+const monthRange = ym => { const [y, m] = ym.split('-').map(Number); return [`${y}-${String(m).padStart(2, '0')}-01`, m === 12 ? `${y + 1}-01-01` : `${y}-${String(m + 1).padStart(2, '0')}-01`]; };
+async function fetchPayments(from, to) {
+  const { data, error } = await sb.from('payments').select('*, profiles(first_name,last_name,phone)')
+    .gte('paid_on', from).lt('paid_on', to).order('paid_on', { ascending: false }).limit(5000);
+  if (error) { toast(error.message, false); return []; }
+  return data || [];
+}
+async function loadPayments() {
+  if (!$('#payMonth').value) $('#payMonth').value = todayStr().slice(0, 7);
+  const [from, to] = monthRange($('#payMonth').value);
+  payRows = await fetchPayments(from, to);
+  drawPayments();
+}
+$('#payMonth').onchange = loadPayments;
+$('#payMethod').onchange = drawPayments;
+$('#paySearch').oninput = drawPayments;
+function filteredPays() {
+  const q = $('#paySearch').value.toLowerCase().trim(), m = $('#payMethod').value;
+  return payRows.filter(p => (!m || p.method === m) &&
+    (!q || `${p.profiles?.first_name} ${p.profiles?.last_name} ${p.profiles?.phone}`.toLowerCase().includes(q)));
+}
+function drawPayments() {
+  const list = filteredPays();
+  const total = list.reduce((a, p) => a + Number(p.amount), 0);
+  const by = {}; list.forEach(p => by[p.method] = (by[p.method] || 0) + Number(p.amount));
+  $('#payStats').innerHTML = `<div class="card stat"><strong>${euro(total)}</strong><span>Total</span></div>
+    <div class="card stat"><strong>${list.length}</strong><span>Pagos</span></div>` +
+    Object.entries(by).map(([k, v]) => `<div class="card stat"><strong>${euro(v)}</strong><span>${esc(k)}</span></div>`).join('');
+  $('#payTable tbody').innerHTML = list.map(p => `<tr>
+    <td>${fd(p.paid_on)}</td><td><b>${esc(p.profiles?.first_name)} ${esc(p.profiles?.last_name)}</b></td>
+    <td class="small">${esc(p.concept || '—')}</td><td>${p.sessions || '—'}</td><td class="small">${esc(p.method)}</td>
+    <td><b>${euro(p.amount)}</b></td><td class="small">${fd(p.period_to)}</td></tr>`).join('')
+    || '<tr><td colspan="7" class="muted">No hay pagos este mes.</td></tr>';
+}
+function downloadCsv(rows, name) {
+  const num = n => Number(n).toFixed(2).replace('.', ',');
+  const cell = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
+  const lines = [['Fecha', 'Cliente', 'Teléfono', 'Concepto', 'Sesiones', 'Método', 'Importe', 'Pagado hasta'].map(cell).join(';')];
+  for (const p of [...rows].sort((a, b) => a.paid_on.localeCompare(b.paid_on)))
+    lines.push([fd(p.paid_on), `${p.profiles?.first_name || ''} ${p.profiles?.last_name || ''}`, p.profiles?.phone, p.concept, p.sessions, p.method, num(p.amount), p.period_to ? fd(p.period_to) : ''].map(cell).join(';'));
+  lines.push(['', '', '', '', '', 'Total', num(rows.reduce((a, p) => a + Number(p.amount), 0)), ''].map(cell).join(';'));
+  const blob = new Blob(['﻿' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+$('#dlMonth').onclick = () => downloadCsv(filteredPays(), `pagos-${$('#payMonth').value}.csv`);
+$('#dlYear').onclick = async () => {
+  const y = ($('#payMonth').value || todayStr()).slice(0, 4);
+  downloadCsv(await fetchPayments(`${y}-01-01`, `${+y + 1}-01-01`), `pagos-${y}.csv`);
 };
