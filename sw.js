@@ -1,6 +1,6 @@
 // Service worker de GymReto: permite instalar la app. Siempre pide la versión nueva a internet;
 // si no hay conexión, muestra la última pantalla guardada.
-const CACHE = 'gymreto-v23';
+const CACHE = 'gymreto-v24';
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', e => e.waitUntil(
   caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())));

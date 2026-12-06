@@ -1,4 +1,4 @@
-import { SUPABASE_URL, SUPABASE_ANON_KEY, SUPABASE_FALLBACKS } from './config.js?v=23';
+import { SUPABASE_URL, SUPABASE_ANON_KEY, SUPABASE_FALLBACKS } from './config.js?v=24';
 import qrcode from '../vendor/qrcode.mjs';
 
 // ---------- Conexión con reserva ----------
@@ -92,7 +92,10 @@ export const WEEKDAYS = ['L','M','X','J','V','S','D'];
 
 export function toast(msg, ok = true) {
   let t = $('#toast');
-  if (!t) { t = document.createElement('div'); t.id = 'toast'; document.body.appendChild(t); }
+  if (!t) { t = document.createElement('div'); t.id = 'toast'; }
+  // Si hay una ventana abierta, el aviso va dentro para que se vea encima
+  const host = document.querySelector('dialog[open]') || document.body;
+  if (t.parentNode !== host) host.appendChild(t);
   t.textContent = msg;
   t.className = 'show ' + (ok ? 'ok' : 'err');
   clearTimeout(t._h);
@@ -101,6 +104,7 @@ export function toast(msg, ok = true) {
 
 export const REASONS = {
   sin_sesiones: 'No te quedan sesiones. Pide más en recepción.',
+  cuota_vencida: 'Tu cuota está vencida. Pasa por recepción.',
   sin_sesiones_clase: 'No tienes sesiones activas. Pasa por recepción para renovar y podrás reservar.',
   caducan_antes: 'Tus sesiones caducan antes de esta clase. Renueva en recepción para reservarla.',
   max_reservas: 'Ya tienes tantas reservas como sesiones. Cuando uses alguna podrás reservar más.',

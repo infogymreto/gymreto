@@ -666,6 +666,10 @@ begin
     return json_build_object('ok', true, 'again', true, 'name', v_prof.first_name || ' ' || v_prof.last_name,
       'remaining', available_sessions(p_user));
   end if;
+  -- Cuota vencida: no entra (el jefe sí)
+  if not v_prof.is_admin and pay_status(v_prof.next_payment) = 'vencido' then
+    return json_build_object('ok', false, 'reason', 'cuota_vencida', 'name', v_prof.first_name || ' ' || v_prof.last_name);
+  end if;
   select id into v_pack from session_packs
     where user_id = p_user and remaining > 0 and starts_on <= v_day and expires_on >= v_day
     order by expires_on, id limit 1 for update;
@@ -722,6 +726,7 @@ begin
   return (select coalesce(json_agg(json_build_object(
       'u', p.id, 'n', p.first_name || ' ' || p.last_name, 'k', p.qr_secret,
       's', available_sessions(p.id),
+      'v', (not p.is_admin and pay_status(p.next_payment) = 'vencido'),
       'l', (select max(e.created_at) from entries e where e.user_id = p.id))), '[]'::json)
     from profiles p where available_sessions(p.id) > 0);
 end $$;

@@ -1,4 +1,4 @@
-import { sb, $, esc, nl2br, fmtDate, fmtTime, fmtDateTime, MONTHS, REASONS, toast, drawQR, qrSig, connection, watchUpdates } from './common.js?v=23';
+import { sb, $, esc, nl2br, fmtDate, fmtTime, fmtDateTime, MONTHS, REASONS, toast, drawQR, qrSig, connection, watchUpdates } from './common.js?v=24';
 
 let me = null;          // perfil
 let calY, calM, selDay; // calendario
@@ -206,8 +206,9 @@ function renderSessions() {
   }
   $('#alertBox').innerHTML = alerts.map(([c, t]) => `<div class="alert-item ${c}">${t}</div>`).join('');
   $('#alertBox').classList.toggle('hidden', !alerts.length);
-  $('#enterBtn').disabled = n <= 0;
-  $('#enterMsg').textContent = n <= 0 ? REASONS.sin_sesiones : '';
+  const blocked = n <= 0 ? REASONS.sin_sesiones : (status.pay_status === 'vencido' && !me?.is_admin) ? REASONS.cuota_vencida : '';
+  $('#enterBtn').disabled = !!blocked;
+  $('#enterMsg').textContent = blocked;
 }
 
 // Navegación
@@ -248,6 +249,7 @@ $('#enterBtn').onclick = async () => {
   const sec = cacheGet('gr_secret_' + me.id);
   if (!sec) return toast('Conéctate a internet una vez para activar tu QR', false);
   if ((status.sessions || 0) <= 0) return toast(REASONS.sin_sesiones, false);
+  if (status.pay_status === 'vencido' && !me.is_admin) return toast(REASONS.cuota_vencida, false);
   showQR(sec);
 };
 

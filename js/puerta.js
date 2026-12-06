@@ -1,4 +1,4 @@
-import { sb, $, esc, REASONS, qrSig, watchUpdates } from './common.js?v=23';
+import { sb, $, esc, REASONS, qrSig, watchUpdates } from './common.js?v=24';
 
 // La llave llega en el enlace (#k=...) y se guarda en este aparato
 const m = location.hash.match(/k=([a-f0-9]+)/);
@@ -103,6 +103,7 @@ async function offlineCheck(token) {
   if (usedWins.has(`${u}.${win}`)) return { ok: false, reason: 'qr_ya_usado', name: user.n };
   usedWins.add(`${u}.${win}`); ls.set('door_used', [...usedWins].slice(-500));
   if (user.l && Date.now() - new Date(user.l).getTime() < 120000) return { ok: true, again: true, name: user.n, remaining: user.s };
+  if (user.v) return { ok: false, reason: 'cuota_vencida', name: user.n };
   if (user.s <= 0) return { ok: false, reason: 'sin_sesiones', name: user.n };
   user.s -= 1; user.l = new Date().toISOString(); ls.set('door_roster', roster);
   queue.push({ u, w: win, s: sig, t: Date.now() }); ls.set('door_queue', queue);
@@ -131,8 +132,7 @@ async function onScan(text) {
   if (error || !data) data = await offlineCheck(token);
   else if (data.ok && token.startsWith('GR1.')) usedWins.add(token.split('.').slice(1, 3).join('.'));
   if (data.ok) {
-    show(true, `¡Bienvenido, ${esc(data.name.split(' ')[0])}!`,
-      data.again ? 'Ya estabas registrado, adelante' : `Te quedan <b>${data.remaining}</b> sesiones`);
+    show(true, '¡Adelante! 😊', esc(data.name.split(' ')[0]));
     openDoor();
   } else {
     show(false, REASONS[data.reason] || 'Acceso denegado', data.name ? esc(data.name) : '');
@@ -148,7 +148,7 @@ function beep(ok) {
       o.frequency.value = f; o.connect(g); g.connect(audio.destination);
       g.gain.setValueAtTime(0.25, audio.currentTime + t0); g.gain.exponentialRampToValueAtTime(0.001, audio.currentTime + t0 + d);
       o.start(audio.currentTime + t0); o.stop(audio.currentTime + t0 + d); };
-    if (ok) { play(880, 0, 0.12); play(1320, 0.13, 0.18); } else { play(220, 0, 0.35); }
+    if (ok) { play(784, 0, 0.12); play(988, 0.11, 0.12); play(1319, 0.22, 0.35); } else { play(220, 0, 0.35); }
   } catch {}
 }
 document.addEventListener('pointerdown', () => { try { audio ||= new (window.AudioContext || window.webkitAudioContext)(); audio.resume(); } catch {} }, { once: true });

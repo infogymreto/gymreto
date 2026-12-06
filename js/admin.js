@@ -1,4 +1,4 @@
-import { sb, $, esc, nl2br, fmtDate, fmtTime, fmtDateTime, MONTHS, toast, renderMonth, drawQR, testBases, watchUpdates } from './common.js?v=23';
+import { sb, $, esc, nl2br, fmtDate, fmtTime, fmtDateTime, MONTHS, toast, renderMonth, drawQR, testBases, watchUpdates } from './common.js?v=24';
 
 let users = [];
 let current = null;
@@ -191,20 +191,31 @@ function payHint() {
     : '';
 }
 $('#payForm').addEventListener('input', payHint);
-$('#payForm').onsubmit = async e => {
+$('#payForm').onsubmit = e => {
   e.preventDefault();
   const f = e.target;
-  const { error } = await sb.rpc('record_payment', {
-    p_user: current.id, p_amount: +f.amount.value || 0, p_paid_on: f.paid_on.value, p_period_to: f.until.value,
-    p_sessions: f.withSessions.checked ? (+f.sessions.value || 0) : 0, p_sessions_from: f.from.value || f.paid_on.value, p_note: '', p_method: f.method.value,
-  });
-  if (error) return toast(error.message, false);
-  toast('Pago registrado');
-  await refreshCurrent();
-  f.until.value = addMonths(current.next_payment || todayStr(), 1);
-  f.from.value = current.next_payment || todayStr();
-  payHint();
+  saving(f, async () => {
+    const { error } = await sb.rpc('record_payment', {
+      p_user: current.id, p_amount: +f.amount.value || 0, p_paid_on: f.paid_on.value, p_period_to: f.until.value,
+      p_sessions: f.withSessions.checked ? (+f.sessions.value || 0) : 0, p_sessions_from: f.from.value || f.paid_on.value, p_note: '', p_method: f.method.value,
+    });
+    return error?.message;
+  }, 'Pago guardado');
 };
+
+// Bloquea el botón mientras guarda; si va bien, cierra la ficha y avisa
+async function saving(form, fn, okMsg) {
+  const b = form.querySelector('[type=submit]'), txt = b.textContent;
+  b.disabled = true; b.textContent = 'Guardando…';
+  try {
+    const msg = await fn();
+    if (msg) return toast(msg, false);
+    $('#userDlg').close();
+    toast('✓ ' + okMsg);
+    loadUsers();
+  } catch (e) { toast(e.message || 'No se pudo guardar', false); }
+  finally { b.disabled = false; b.textContent = txt; }
+}
 
 // Añadir sesiones sueltas
 function addTo() {
@@ -219,26 +230,26 @@ function addHint() {
   $('#addHint').textContent = to ? `Valen del ${fd(f.from.value)} al ${fd(to)}. Si no las usa, caducan.` : '';
 }
 $('#addForm').addEventListener('input', addHint);
-$('#addForm').onsubmit = async e => {
+$('#addForm').onsubmit = e => {
   e.preventDefault();
   const f = e.target, n = parseInt(f.n.value, 10), to = addTo();
   if (!n || n <= 0 || !to) return toast('Revisa el número y las fechas', false);
-  const { error } = await sb.rpc('add_sessions', { p_user: current.id, p_amount: n, p_from: f.from.value, p_to: to });
-  if (error) return toast(error.message.includes('fechas') ? 'La fecha final es anterior a la inicial' : error.message, false);
-  toast(`+${n} sesiones`);
-  refreshCurrent();
+  saving(f, async () => {
+    const { error } = await sb.rpc('add_sessions', { p_user: current.id, p_amount: n, p_from: f.from.value, p_to: to });
+    return error && (error.message.includes('fechas') ? 'La fecha final es anterior a la inicial' : error.message);
+  }, `+${n} sesiones añadidas`);
 };
 
 // Datos de la cuota
-$('#memberForm').onsubmit = async e => {
+$('#memberForm').onsubmit = e => {
   e.preventDefault();
   const f = e.target;
   const row = { activity: f.activity.value.trim(), group_days: f.group_days.value.trim(), shift: f.shift.value,
     fee: +f.fee.value || 0, start_date: f.start_date.value || null, next_payment: f.next_payment.value || null, notes: f.notes.value.trim() };
-  const { error } = await sb.from('profiles').update(row).eq('id', current.id);
-  if (error) return toast(error.message, false);
-  toast('Datos guardados');
-  refreshCurrent();
+  saving(f, async () => {
+    const { error } = await sb.from('profiles').update(row).eq('id', current.id);
+    return error?.message;
+  }, 'Datos guardados');
 };
 
 $('#msgUser').onclick = () => {
