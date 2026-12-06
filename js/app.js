@@ -1,4 +1,4 @@
-import { sb, $, esc, nl2br, fmtDate, fmtTime, fmtDateTime, MONTHS, REASONS, toast, drawQR, qrSig, connection, watchUpdates } from './common.js?v=24';
+import { sb, $, esc, nl2br, fmtDate, fmtTime, fmtDateTime, MONTHS, REASONS, toast, drawQR, qrSig, connection, watchUpdates } from './common.js?v=25';
 
 let me = null;          // perfil
 let calY, calM, selDay; // calendario
@@ -186,6 +186,15 @@ function showOffline(on) {
   $('#offlineBar')?.classList.toggle('hidden', !on);
 }
 
+// Solo genera QR quien tiene cuota activa y sesiones (el jefe, siempre que tenga sesiones)
+function qrBlock() {
+  if ((status.sessions || 0) <= 0) return REASONS.sin_sesiones;
+  if (me?.is_admin) return '';
+  if (status.pay_status === 'vencido') return REASONS.cuota_vencida;
+  if (status.pay_status === 'sin_cuota' || !status.pay_status) return REASONS.sin_cuota;
+  return '';
+}
+
 function renderSessions() {
   const n = status.sessions || 0;
   $('#sessionsLeft').textContent = n;
@@ -206,7 +215,7 @@ function renderSessions() {
   }
   $('#alertBox').innerHTML = alerts.map(([c, t]) => `<div class="alert-item ${c}">${t}</div>`).join('');
   $('#alertBox').classList.toggle('hidden', !alerts.length);
-  const blocked = n <= 0 ? REASONS.sin_sesiones : (status.pay_status === 'vencido' && !me?.is_admin) ? REASONS.cuota_vencida : '';
+  const blocked = qrBlock();
   $('#enterBtn').disabled = !!blocked;
   $('#enterMsg').textContent = blocked;
 }
@@ -248,8 +257,8 @@ $('#enterBtn').onclick = async () => {
   if (!secret) { await refreshMe(); }
   const sec = cacheGet('gr_secret_' + me.id);
   if (!sec) return toast('Conéctate a internet una vez para activar tu QR', false);
-  if ((status.sessions || 0) <= 0) return toast(REASONS.sin_sesiones, false);
-  if (status.pay_status === 'vencido' && !me.is_admin) return toast(REASONS.cuota_vencida, false);
+  const why = qrBlock();
+  if (why) return toast(why, false);
   showQR(sec);
 };
 

@@ -1,4 +1,4 @@
-import { sb, $, esc, REASONS, qrSig, watchUpdates } from './common.js?v=24';
+import { sb, $, esc, REASONS, qrSig, watchUpdates } from './common.js?v=25';
 
 // La llave llega en el enlace (#k=...) y se guarda en este aparato
 const m = location.hash.match(/k=([a-f0-9]+)/);
@@ -103,7 +103,8 @@ async function offlineCheck(token) {
   if (usedWins.has(`${u}.${win}`)) return { ok: false, reason: 'qr_ya_usado', name: user.n };
   usedWins.add(`${u}.${win}`); ls.set('door_used', [...usedWins].slice(-500));
   if (user.l && Date.now() - new Date(user.l).getTime() < 120000) return { ok: true, again: true, name: user.n, remaining: user.s };
-  if (user.v) return { ok: false, reason: 'cuota_vencida', name: user.n };
+  if (user.v === true || user.v === 'vencido') return { ok: false, reason: 'cuota_vencida', name: user.n };
+  if (user.v === 'sin_cuota') return { ok: false, reason: 'sin_cuota', name: user.n };
   if (user.s <= 0) return { ok: false, reason: 'sin_sesiones', name: user.n };
   user.s -= 1; user.l = new Date().toISOString(); ls.set('door_roster', roster);
   queue.push({ u, w: win, s: sig, t: Date.now() }); ls.set('door_queue', queue);
