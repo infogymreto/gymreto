@@ -1,4 +1,4 @@
-import { sb, $, esc, nl2br, fmtDate, fmtTime, fmtDateTime, MONTHS, REASONS, toast, drawQR, qrSig, connection, watchUpdates } from './common.js?v=25';
+import { sb, $, esc, nl2br, fmtDate, fmtTime, fmtDateTime, MONTHS, REASONS, toast, drawQR, qrSig, connection, watchUpdates } from './common.js?v=26';
 
 let me = null;          // perfil
 let calY, calM, selDay; // calendario

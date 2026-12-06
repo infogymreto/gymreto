@@ -1,4 +1,4 @@
-import { sb, $, esc, nl2br, fmtDate, fmtTime, fmtDateTime, MONTHS, toast, renderMonth, drawQR, testBases, watchUpdates } from './common.js?v=25';
+import { sb, $, esc, nl2br, fmtDate, fmtTime, fmtDateTime, MONTHS, toast, renderMonth, drawQR, testBases, watchUpdates } from './common.js?v=26';
 
 let users = [];
 let current = null;
@@ -97,7 +97,7 @@ function drawUsers() {
   $('#usersTable tbody').innerHTML = list.map(u => `<tr data-id="${u.id}">
     <td><b>${esc(u.first_name)} ${esc(u.last_name)}</b>${u.is_admin ? ' <span class="tag">jefe</span>' : ''}</td>
     <td><a href="tel:${esc(u.phone)}" onclick="event.stopPropagation()">${esc(u.phone)}</a></td>
-    <td class="small">${esc(u.activity) || '—'}${u.group_days ? ` · ${esc(u.group_days)}` : ''}${u.shift ? ` · ${esc(u.shift)}` : ''}</td>
+    <td class="small">${esc(u.activity) || '—'}</td>
     <td>${u.fee ? euro(u.fee) : '—'}</td>
     <td><span class="tag ${u.sessions <= 0 ? 'red' : u.sessions <= 2 ? 'amber' : 'green'}">${u.sessions}</span>
       ${u.sessions_until ? `<span class="small muted"> hasta ${fd(u.sessions_until)}</span>` : ''}</td>
@@ -119,7 +119,7 @@ async function openUser(id) {
   pf.from.value = current.next_payment && current.next_payment > todayStr() ? current.next_payment : todayStr();
   const af = $('#addForm'); af.from.value = todayStr(); af.dur.value = 'm1'; af.to.value = '';
   const mf = $('#memberForm');
-  for (const k of ['activity', 'group_days', 'shift', 'fee', 'start_date', 'next_payment', 'notes']) mf[k].value = current[k] ?? '';
+  for (const k of ['activity', 'fee', 'notes']) mf[k].value = current[k] ?? '';
   payHint(); addHint();
   renderUserHead();
   $('#userDlg').showModal();
@@ -205,7 +205,7 @@ $('#payForm').onsubmit = e => {
 
 // Bloquea el botón mientras guarda; si va bien, cierra la ficha y avisa
 async function saving(form, fn, okMsg) {
-  const b = form.querySelector('[type=submit]'), txt = b.textContent;
+  const b = form.querySelector('button:not([type=button])'), txt = b.textContent;
   b.disabled = true; b.textContent = 'Guardando…';
   try {
     const msg = await fn();
@@ -244,8 +244,7 @@ $('#addForm').onsubmit = e => {
 $('#memberForm').onsubmit = e => {
   e.preventDefault();
   const f = e.target;
-  const row = { activity: f.activity.value.trim(), group_days: f.group_days.value.trim(), shift: f.shift.value,
-    fee: +f.fee.value || 0, start_date: f.start_date.value || null, next_payment: f.next_payment.value || null, notes: f.notes.value.trim() };
+  const row = { activity: f.activity.value.trim(), fee: +f.fee.value || 0, notes: f.notes.value.trim() };
   saving(f, async () => {
     const { error } = await sb.from('profiles').update(row).eq('id', current.id);
     return error?.message;
