@@ -1,4 +1,4 @@
-import { sb, $, esc, nl2br, fmtDate, fmtTime, fmtDateTime, MONTHS, toast, renderMonth, drawQR, testBases, watchUpdates } from './common.js?v=26';
+import { sb, $, esc, nl2br, fmtDate, fmtTime, fmtDateTime, MONTHS, toast, renderMonth, drawQR, testBases, watchUpdates } from './common.js?v=27';
 
 let users = [];
 let current = null;
@@ -39,21 +39,24 @@ const addMonths = (s, n) => {
 const fd = s => s ? parse(s).toLocaleDateString('es-ES', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '—';
 const euro = n => (Number(n) || 0).toLocaleString('es-ES', { style: 'currency', currency: 'EUR' });
 const badge = st => { const [t, c] = STATUS[st] || STATUS.sin_cuota; return `<span class="tag ${c}">${t}</span>`; };
-let filter = '', entradasHoy = 0, cobradoMes = 0;
+let filter = '', kpi = {};
 const members = () => users.filter(u => !u.is_admin);
-
-// Contadores siempre al día (se recalculan cada vez que cambia algo)
 function drawStats() {
-  const m = members();
-  const n = f => f === '' ? m.length : f === 'sin_sesiones' ? m.filter(u => u.sessions <= 0).length : m.filter(u => u.pay_status === f).length;
+  // Los contadores cuentan a todos los que salen en la lista (también al jefe)
+  const n = f => f === '' ? users.length : f === 'sin_sesiones' ? users.filter(u => u.sessions <= 0).length : users.filter(u => u.pay_status === f).length;
+  const k = kpi, venc = users.filter(u => u.pay_status === 'vencido');
+  const porCobrar = venc.reduce((a, u) => a + (Number(u.fee) || 0), 0);
+  const diff = k.cobradoAnt ? Math.round((k.cobradoMes - k.cobradoAnt) / k.cobradoAnt * 100) : null;
+  const vsTxt = diff === null ? `mes pasado ${euro(k.cobradoAnt || 0)}` : `${diff >= 0 ? '▲' : '▼'} ${Math.abs(diff)}% vs mes pasado`;
+  const altas = members().filter(u => (u.created_at || '').slice(0, 7) === todayStr().slice(0, 7)).length;
+  const occ = k.plazas ? Math.round(k.apuntados / k.plazas * 100) : 0;
   $('#stats').innerHTML = `
-    <button class="card stat" data-f=""><strong>${m.length}</strong><span>Miembros</span></button>
-    <button class="card stat green" data-f="al_dia"><strong>${n('al_dia')}</strong><span>Al día</span></button>
-    <button class="card stat amber" data-f="vence_pronto"><strong>${n('vence_pronto')}</strong><span>Vence pronto</span></button>
-    <button class="card stat red" data-f="vencido"><strong>${n('vencido')}</strong><span>Vencidos</span></button>
-    <button class="card stat" data-f="sin_sesiones"><strong>${n('sin_sesiones')}</strong><span>Sin sesiones</span></button>
-    <div class="card stat"><strong>${entradasHoy}</strong><span>Entradas hoy</span></div>
-    <div class="card stat"><strong>${euro(cobradoMes)}</strong><span>Cobrado este mes</span></div>`;
+    <div class="card stat"><strong>${euro(k.cobradoMes || 0)}</strong><span>Cobrado este mes</span><em class="${diff === null ? '' : diff >= 0 ? 'up' : 'down'}">${vsTxt}</em></div>
+    <button class="card stat red" data-f="vencido"><strong>${euro(porCobrar)}</strong><span>Por cobrar</span><em>${venc.length} cuota${venc.length === 1 ? '' : 's'} vencida${venc.length === 1 ? '' : 's'}</em></button>
+    <div class="card stat"><strong>${k.entradasHoy || 0}</strong><span>Entradas hoy</span><em>${k.entradasSemana || 0} esta semana</em></div>
+    <div class="card stat"><strong>${k.clasesHoy || 0}</strong><span>Clases hoy</span><em>${k.clasesHoy ? `${k.apuntados}/${k.plazas} plazas · ${occ}%` : 'sin clases'}</em></div>
+    <div class="card stat green"><strong>${altas}</strong><span>Altas este mes</span><em>${members().length} miembros en total</em></div>
+    <button class="card stat amber" data-f="vence_pronto"><strong>${k.caducan || 0}</strong><span>Bonos caducan (7 días)</span><em>${n('vence_pronto')} cuotas vencen pronto</em></button>`;
   $('#stats').querySelectorAll('[data-f]').forEach(b => b.onclick = () => setFilter(b.dataset.f));
   document.querySelectorAll('#filterChips [data-f]').forEach(b => {
     const label = { '': 'Todos', vencido: 'Vencidos', vence_pronto: 'Vence pronto', al_dia: 'Al día', sin_cuota: 'Sin cuota', sin_sesiones: 'Sin sesiones' }[b.dataset.f];
@@ -69,16 +72,32 @@ function setFilter(f) {
 setInterval(() => { if (!document.hidden && !$('#tab-users').classList.contains('hidden') && !$('#userDlg').open) loadUsers(); }, 60000);
 
 async function loadUsers() {
-  const monthStart = todayStr().slice(0, 8) + '01';
-  const [{ data: u, error }, { data: e }, { data: pays }] = await Promise.all([
+  const today = todayStr(), monthStart = today.slice(0, 8) + '01';
+  const prev = new Date(today + 'T12:00'); prev.setDate(1); prev.setMonth(prev.getMonth() - 1);
+  const prevStart = prev.toISOString().slice(0, 10);
+  const d0 = new Date(); d0.setHours(0, 0, 0, 0);
+  const monday = new Date(d0); monday.setDate(d0.getDate() - ((d0.getDay() + 6) % 7));
+  const d1 = new Date(d0.getTime() + 864e5), in7 = new Date(d0.getTime() + 8 * 864e5);
+  const [{ data: u, error }, { data: e }, { data: pays }, { data: cls }, { data: packs }] = await Promise.all([
     sb.rpc('admin_users'),
-    sb.from('entries').select('created_at').gte('created_at', new Date(new Date().setHours(0, 0, 0, 0)).toISOString()),
-    sb.from('payments').select('amount').gte('paid_on', monthStart),
+    sb.from('entries').select('created_at').gte('created_at', monday.toISOString()),
+    sb.from('payments').select('amount, paid_on').gte('paid_on', prevStart),
+    sb.rpc('get_classes', { p_from: d0.toISOString(), p_to: d1.toISOString() }),
+    sb.from('session_packs').select('user_id, expires_on').gt('remaining', 0).gte('expires_on', today).lt('expires_on', in7.toISOString().slice(0, 10)),
   ]);
   if (error) return toast(error.message, false);
   users = u || [];
-  entradasHoy = (e || []).length;
-  cobradoMes = (pays || []).reduce((a, p) => a + Number(p.amount), 0);
+  const sum = l => l.reduce((a, p) => a + Number(p.amount), 0);
+  kpi = {
+    entradasHoy: (e || []).filter(x => new Date(x.created_at) >= d0).length,
+    entradasSemana: (e || []).length,
+    cobradoMes: sum((pays || []).filter(p => p.paid_on >= monthStart)),
+    cobradoAnt: sum((pays || []).filter(p => p.paid_on < monthStart)),
+    clasesHoy: (cls || []).length,
+    apuntados: (cls || []).reduce((a, c) => a + (c.booked || 0), 0),
+    plazas: (cls || []).reduce((a, c) => a + (c.capacity || 0), 0),
+    caducan: new Set((packs || []).map(p => p.user_id)).size,
+  };
   $('#actList').innerHTML = [...new Set(users.map(x => x.activity).filter(Boolean))].map(a => `<option>${esc(a)}</option>`).join('');
   drawUsers();
 }

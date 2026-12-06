@@ -299,3 +299,6 @@ button.card.stat:hover { border-color: var(--accent); }
 .done .btn { width: 100%; margin-top: 10px; }
 .done-icon { font-size: 52px; }
 .install-link { display: block; margin: 18px auto 0; }
+
+.stat em { display: block; font-style: normal; font-size: .75rem; color: var(--muted); margin-top: 4px; }
+.stat em.up { color: var(--green); } .stat em.down { color: #f87171; }
