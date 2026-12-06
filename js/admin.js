@@ -1,4 +1,4 @@
-import { sb, $, esc, nl2br, fmtDate, fmtTime, fmtDateTime, MONTHS, toast, renderMonth, drawQR, testBases, watchUpdates } from './common.js?v=27';
+import { sb, $, esc, nl2br, fmtDate, fmtTime, fmtDateTime, MONTHS, toast, renderMonth, drawQR, testBases, watchUpdates } from './common.js?v=28';
 
 let users = [];
 let current = null;
@@ -15,7 +15,37 @@ if (!prof?.is_admin) {
   setTimeout(loadUsers, 0); // después de cargar todo el archivo
 }
 
-document.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => {
+// ---------- Caja fuerte: el dinero se ve solo con el código ----------
+const PIN_HASH = '7b9dfb0addc5e1b25924802ec62451f42bf034dc6f9e69283bc2ce020be6f40e';
+let moneyOpen = false, moneyTimer = null;
+async function askPin() {
+  if (moneyOpen) return true;
+  const dlg = $('#pinDlg'), inp = $('#pinInput');
+  inp.value = ''; $('#pinErr').textContent = '';
+  dlg.showModal(); setTimeout(() => inp.focus(), 50);
+  return new Promise(resolve => {
+    $('#pinForm').onsubmit = async e => {
+      e.preventDefault();
+      const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('gymreto:' + inp.value.trim()));
+      const hex = [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
+      if (hex !== PIN_HASH) { $('#pinErr').textContent = 'Código incorrecto'; inp.value = ''; inp.focus(); return; }
+      moneyOpen = true; dlg.close(); resolve(true);
+      // Se vuelve a cerrar sola a los 10 minutos
+      clearTimeout(moneyTimer); moneyTimer = setTimeout(lockMoney, 10 * 60000);
+    };
+    $('#pinCancel').onclick = () => { dlg.close(); resolve(false); };
+    dlg.oncancel = () => resolve(false);
+  });
+}
+function lockMoney() {
+  moneyOpen = false;
+  if (!$('#tab-payments').classList.contains('hidden')) document.querySelector('[data-tab=users]').click();
+  else drawStats();
+}
+const money = v => moneyOpen ? euro(v) : '<span class="safe">🔐 ••••</span>';
+
+document.querySelectorAll('[data-tab]').forEach(b => b.onclick = async () => {
+  if (b.dataset.tab === 'payments' && !(await askPin())) return;
   document.querySelectorAll('[data-tab]').forEach(x => x.classList.toggle('active', x === b));
   document.querySelectorAll('.tab').forEach(t => t.classList.toggle('hidden', t.id !== 'tab-' + b.dataset.tab));
   ({ users: loadUsers, classes: loadMonth, payments: loadPayments, notices: loadNotices, content: loadContent, door: loadDoor })[b.dataset.tab]();
@@ -51,13 +81,15 @@ function drawStats() {
   const altas = members().filter(u => (u.created_at || '').slice(0, 7) === todayStr().slice(0, 7)).length;
   const occ = k.plazas ? Math.round(k.apuntados / k.plazas * 100) : 0;
   $('#stats').innerHTML = `
-    <div class="card stat"><strong>${euro(k.cobradoMes || 0)}</strong><span>Cobrado este mes</span><em class="${diff === null ? '' : diff >= 0 ? 'up' : 'down'}">${vsTxt}</em></div>
-    <button class="card stat red" data-f="vencido"><strong>${euro(porCobrar)}</strong><span>Por cobrar</span><em>${venc.length} cuota${venc.length === 1 ? '' : 's'} vencida${venc.length === 1 ? '' : 's'}</em></button>
+    <button class="card stat money" data-money><strong>${money(k.cobradoMes || 0)}</strong><span>Cobrado este mes</span><em class="${!moneyOpen || diff === null ? '' : diff >= 0 ? 'up' : 'down'}">${moneyOpen ? vsTxt : 'Pulsa para ver'}</em></button>
+    <button class="card stat red" ${moneyOpen ? 'data-f="vencido"' : 'data-money'}><strong>${money(porCobrar)}</strong><span>Por cobrar</span><em>${venc.length} cuota${venc.length === 1 ? '' : 's'} vencida${venc.length === 1 ? '' : 's'}</em></button>
     <div class="card stat"><strong>${k.entradasHoy || 0}</strong><span>Entradas hoy</span><em>${k.entradasSemana || 0} esta semana</em></div>
     <div class="card stat"><strong>${k.clasesHoy || 0}</strong><span>Clases hoy</span><em>${k.clasesHoy ? `${k.apuntados}/${k.plazas} plazas · ${occ}%` : 'sin clases'}</em></div>
     <div class="card stat green"><strong>${altas}</strong><span>Altas este mes</span><em>${members().length} miembros en total</em></div>
     <button class="card stat amber" data-f="vence_pronto"><strong>${k.caducan || 0}</strong><span>Bonos caducan (7 días)</span><em>${n('vence_pronto')} cuotas vencen pronto</em></button>`;
   $('#stats').querySelectorAll('[data-f]').forEach(b => b.onclick = () => setFilter(b.dataset.f));
+  $('#stats').querySelectorAll('[data-money]').forEach(b => b.onclick = async () => { if (await askPin()) drawStats(); });
+  const lock = $('#lockMoney'); if (lock) lock.classList.toggle('hidden', !moneyOpen);
   document.querySelectorAll('#filterChips [data-f]').forEach(b => {
     const label = { '': 'Todos', vencido: 'Vencidos', vence_pronto: 'Vence pronto', al_dia: 'Al día', sin_cuota: 'Sin cuota', sin_sesiones: 'Sin sesiones' }[b.dataset.f];
     b.innerHTML = `${label} <span class="count">${n(b.dataset.f)}</span>`;
@@ -664,4 +696,5 @@ $('#dlYear').onclick = async () => {
   downloadCsv(await fetchPayments(`${y}-01-01`, `${+y + 1}-01-01`), `pagos-${y}.csv`);
 };
 
+$('#lockMoney').onclick = lockMoney;
 watchUpdates(() => !document.querySelector('dialog[open]') && !document.activeElement?.matches('input,textarea,select'));

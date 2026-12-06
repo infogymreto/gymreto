@@ -302,3 +302,13 @@ button.card.stat:hover { border-color: var(--accent); }
 
 .stat em { display: block; font-style: normal; font-size: .75rem; color: var(--muted); margin-top: 4px; }
 .stat em.up { color: var(--green); } .stat em.down { color: #f87171; }
+
+.safe { letter-spacing: 2px; }
+.pin-dlg { max-width: 300px; text-align: center; }
+.pin-dlg h3 { margin: 4px 0 12px; }
+.pin-icon { font-size: 44px; }
+#pinInput { text-align: center; font-size: 1.6rem; letter-spacing: 8px; }
+.pin-err { color: #f87171; min-height: 1.2em; margin: 6px 0; }
+.pin-dlg .btn { width: 100%; margin-top: 8px; }
+#lockMoney { display: block; margin: 6px 0 0 auto; }
+#lockMoney.hidden { display: none; }
