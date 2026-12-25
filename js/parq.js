@@ -1,6 +1,6 @@
 // PAR-Q: cuestionario de salud antes de entrenar. Lo rellena el cliente y solo lo ven él y el jefe
 // (lo decide la base de datos, ver supabase/schema.sql).
-import { sb, $, esc, nl2br, toast } from './common.js?v=34';
+import { sb, $, esc, nl2br, toast } from './common.js?v=35';
 
 export const PARQ = {
   q1: '¿Te ha dicho alguna vez un médico que tienes un problema de corazón y que solo debes hacer la actividad física que te recomiende un médico?',
