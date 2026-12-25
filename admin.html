@@ -4,30 +4,42 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#0a0a0a">
-  <title>GymReto · Panel del jefe</title>
+  <title>GymReto · Panel</title>
   <link rel="icon" href="favicon.png">
   <link rel="apple-touch-icon" href="apple-touch-icon.png">
-  <link rel="stylesheet" href="css/style.css?v=31">
+  <link rel="stylesheet" href="css/style.css?v=32">
 </head>
 <body class="admin">
-  <div id="denied" class="screen hidden">
-    <div class="card msg">Esta página es solo para el administrador. <a href="index.html">Volver a la app</a></div>
+  <div id="login" class="screen hidden">
+    <div class="brand"><img src="logo.png" alt="GymReto Training Center"></div>
+    <form id="panelLogin" class="card form">
+      <h3>Entrar al panel</h3>
+      <div id="knownUsers" class="chips"></div>
+      <label>Nombre (el jefe, su correo)<input name="user" required autocomplete="username" autocapitalize="words"></label>
+      <label>Contraseña<input type="password" name="password" required autocomplete="current-password"></label>
+      <p id="loginMsg" class="alert-item amber hidden"></p>
+      <button class="btn primary">Entrar</button>
+    </form>
+    <p class="center small"><a href="index.html">Soy cliente: ir a la app</a></p>
   </div>
 
   <section id="panel" class="hidden">
     <header class="top">
       <img src="helmet.png" alt="">
-      <strong>Panel del jefe</strong>
+      <strong id="panelTitle"></strong>
       <span class="spacer"></span>
-      <a class="chip" href="index.html">App</a>
+      <a class="chip only-boss" href="index.html">App</a>
+      <button id="panelOut" class="chip" type="button">Salir</button>
     </header>
     <nav class="admin-tabs">
       <button data-tab="users" class="active">Usuarios</button>
       <button data-tab="classes">Clases</button>
-      <button data-tab="payments">Pagos</button>
+      <button class="only-boss" data-tab="payments">Pagos</button>
       <button data-tab="notices">Avisos</button>
-      <button data-tab="content">Contenido</button>
-      <button data-tab="door">Puerta</button>
+      <button class="only-boss" data-tab="content">Contenido</button>
+      <button class="only-boss" data-tab="door">Puerta</button>
+      <button class="only-boss" data-tab="staff">Puestos</button>
+      <button class="only-boss" data-tab="watch">Vigilancia</button>
     </nav>
 
     <main>
@@ -35,7 +47,7 @@
       <div id="tab-users" class="tab">
         <div class="stats" id="stats"></div>
         <button id="lockMoney" class="link small hidden" type="button">🔒 Ocultar importes</button>
-        <div id="goneBar" class="alert hidden"></div>
+        <div id="goneBar" class="alert only-boss hidden"></div>
         <div class="filters">
           <input id="search" class="search" placeholder="Buscar por nombre, teléfono, correo o actividad">
           <div class="chips" id="filterChips">
@@ -50,7 +62,7 @@
         <div class="table-wrap"><table id="usersTable"><thead><tr>
           <th>Nombre</th><th>Teléfono</th><th>Actividad</th><th>Cuota</th><th>Sesiones</th><th>Próximo pago</th><th>Situación</th>
         </tr></thead><tbody></tbody></table></div>
-        <details id="goneBox" class="card gone-box hidden">
+        <details id="goneBox" class="card gone-box only-boss hidden">
           <summary>Clientes borrados (<span id="goneCount"></span>)</summary>
           <p class="muted small">Sus pagos siguen en la pestaña Pagos.</p>
           <div id="goneList" class="list"></div>
@@ -130,7 +142,7 @@
         </form>
         <div class="head-row">
           <h3>Avisos enviados</h3>
-          <button id="delAllNotices" class="btn small danger hidden" type="button">🗑 Borrar todos</button>
+          <button id="delAllNotices" class="btn small danger only-boss hidden" type="button">🗑 Borrar todos</button>
         </div>
         <div id="noticeList" class="list"></div>
       </div>
@@ -174,6 +186,40 @@
         </div>
         <h3>Últimas entradas</h3>
         <div id="lastEntries" class="list"></div>
+      </div>
+
+      <!-- Puestos: personal con su propio login -->
+      <div id="tab-staff" class="tab hidden">
+        <form id="staffForm" class="card form" autocomplete="off">
+          <h3>Crear puesto</h3>
+          <div class="row2">
+            <label>Nombre completo<input name="name" required maxlength="60" placeholder="Ej. Marín López"></label>
+            <label>Contraseña<input name="pass" required minlength="8" maxlength="72" autocomplete="off" placeholder="Mínimo 8 caracteres"></label>
+          </div>
+          <p class="muted small" id="staffHint"></p>
+          <button class="btn primary">Crear puesto</button>
+          <p class="muted small">Un puesto puede ver clientes, registrar pagos, añadir sesiones, gestionar clases y enviar avisos.
+            No puede ver el dinero total ni el historial de pagos, borrar pagos, sesiones, clientes ni avisos, ni cambiar su contraseña.</p>
+        </form>
+        <div id="staffList"></div>
+      </div>
+
+      <!-- Vigilancia: qué hace cada uno en el panel -->
+      <div id="tab-watch" class="tab hidden">
+        <div class="stats" id="watchCards"></div>
+        <div class="card pay-filters">
+          <label>Quién<select id="watchWho"></select></label>
+          <label>Operación<select id="watchKind">
+            <option value="">Todas</option><option value="acceso">Inicios de sesión</option><option value="pagos">Pagos</option>
+            <option value="sesiones">Sesiones y entradas</option><option value="clases">Clases</option><option value="clientes">Clientes</option>
+            <option value="avisos">Avisos</option><option value="puestos">Puestos</option><option value="ajustes">Contenido y puerta</option></select></label>
+          <label>Día<input type="date" id="watchDay"></label>
+        </div>
+        <div class="table-wrap"><table id="watchTable"><thead><tr>
+          <th>Hora</th><th>Quién</th><th>Operación</th><th>Cliente</th>
+        </tr></thead><tbody></tbody></table></div>
+        <button id="watchMore" class="btn ghost small hidden" type="button">Ver más</button>
+        <p class="muted small">Se apunta solo y nadie puede borrarlo ni cambiarlo desde la app.</p>
       </div>
     </main>
   </section>
@@ -268,8 +314,8 @@
         <datalist id="actList"></datalist>
       </details>
 
-      <h3>Pagos</h3>
-      <div id="uPayments" class="list"></div>
+      <h3 class="only-boss">Pagos</h3>
+      <div id="uPayments" class="list only-boss"></div>
 
       <button class="btn ghost small" id="msgUser">Enviarle un aviso</button>
       <h3>Entradas (<span id="uCount"></span>)</h3>
@@ -277,7 +323,7 @@
       <h3>Clases reservadas</h3>
       <div id="uBookings" class="list"></div>
 
-      <div id="delClientBox" class="card danger-zone">
+      <div id="delClientBox" class="card danger-zone only-boss">
         <button class="btn small danger" id="delClient" type="button">🗑 Borrar cliente</button>
         <div id="delClientAsk" class="hidden">
           <p><b>¿Borrar a <span id="delClientName"></span>?</b></p>
@@ -297,8 +343,8 @@
     function showErr(m) { var d = document.getElementById('jsErr') || document.body.appendChild(Object.assign(document.createElement('div'), { id: 'jsErr' }));
       d.textContent = 'Error: ' + m; }
   </script>
-  <div class="ver">v31</div>
+  <div class="ver">v32</div>
   <script src="vendor/supabase.js"></script>
-  <script type="module" src="js/admin.js?v=31"></script>
+  <script type="module" src="js/admin.js?v=32"></script>
 </body>
 </html>

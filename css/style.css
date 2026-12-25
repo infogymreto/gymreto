@@ -330,3 +330,11 @@ body:has(#cleanBar:not(.hidden)) main { padding-bottom: 130px; }
 .danger-zone { margin-top: 24px; }
 .del-account { display: block; margin: 32px auto 8px; color: var(--muted); }
 .del-account.hidden { display: none; }
+
+/* ===== Puestos y Vigilancia ===== */
+/* El puesto no ve lo que solo puede hacer el jefe (además, la base de datos no se lo permite) */
+body.puesto .only-boss, body.puesto #uPacks .row-btns, body.puesto #noticeList [data-del], body.puesto [data-delentry] { display: none !important; }
+.staff .row-btns.wrap { margin: 12px 0 0; }
+.op-del { color: #f87171; }
+.nowrap { white-space: nowrap; }
+#watchTable tbody tr { cursor: default; }

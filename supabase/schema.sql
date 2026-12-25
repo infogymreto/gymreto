@@ -22,6 +22,34 @@ returns boolean language sql stable security definer set search_path = public as
   select coalesce((select is_admin from profiles where id = auth.uid()), false);
 $$;
 
+-- ---------- Puestos: personal con su propio login (lo crea el jefe en el panel) ----------
+-- id = el de auth.users, sin clave foránea: al eliminar el puesto se conserva su nombre para Vigilancia.
+create table if not exists public.staff (
+  id          uuid primary key,
+  name        text not null,
+  login       text not null,
+  active      boolean not null default true,
+  created_at  timestamptz not null default now(),
+  deleted_at  timestamptz
+);
+create unique index if not exists staff_login on public.staff (login) where deleted_at is null;
+alter table public.staff enable row level security;
+drop policy if exists "jefe ve puestos" on public.staff;
+create policy "jefe ve puestos" on public.staff for select using (public.is_admin());
+
+-- ¿El usuario actual es un puesto con acceso? Se mira en cada operación, y la sesión tiene que seguir abierta:
+-- al bloquear, eliminar o cambiar la contraseña, deja de funcionar al momento.
+create or replace function public.is_staff()
+returns boolean language sql stable security definer set search_path = public as $$
+  select exists (select 1 from staff s where s.id = auth.uid() and s.active and s.deleted_at is null
+    and exists (select 1 from auth.sessions x where x.user_id = s.id and x.id::text = auth.jwt()->>'session_id'));
+$$;
+-- Jefe o puesto
+create or replace function public.can_manage()
+returns boolean language sql stable security definer set search_path = public as $$
+  select public.is_admin() or public.is_staff();
+$$;
+
 drop policy if exists "perfil propio o admin" on public.profiles;
 create policy "perfil propio o admin" on public.profiles
   for select using (auth.uid() = id or public.is_admin());
@@ -33,6 +61,7 @@ create policy "admin edita perfiles" on public.profiles
 create or replace function public.handle_new_user()
 returns trigger language plpgsql security definer set search_path = public as $$
 begin
+  if exists (select 1 from staff where id = new.id) then return new; end if; -- los puestos no son clientes
   insert into profiles (id, first_name, last_name, phone, email)
   values (
     new.id,
@@ -51,7 +80,7 @@ create trigger on_auth_user_created after insert on auth.users
 create or replace function public.ensure_profile()
 returns void language plpgsql security definer set search_path = public as $$
 begin
-  if auth.uid() is null then return; end if;
+  if auth.uid() is null or exists (select 1 from staff where id = auth.uid()) then return; end if;
   insert into profiles (id, first_name, last_name, phone, email)
   select u.id,
          coalesce(u.raw_user_meta_data->>'first_name', ''),
@@ -71,6 +100,7 @@ select u.id,
        coalesce(u.raw_user_meta_data->>'phone', ''),
        coalesce(u.email, '')
 from auth.users u
+where not exists (select 1 from public.staff s where s.id = u.id)
 on conflict (id) do nothing;
 
 -- ---------- Códigos QR de entrada (20 segundos) ----------
@@ -242,7 +272,7 @@ drop function if exists public.add_sessions(uuid, int);
 create or replace function public.add_sessions(p_user uuid, p_amount int, p_from date, p_to date)
 returns int language plpgsql security definer set search_path = public as $$
 begin
-  if not public.is_admin() then raise exception 'solo_admin'; end if;
+  if not public.can_manage() then raise exception 'sin_permiso'; end if;
   if p_amount <= 0 then raise exception 'cantidad_no_valida'; end if;
   if p_to < p_from then raise exception 'fechas_no_validas'; end if;
   insert into session_packs (user_id, amount, remaining, starts_on, expires_on)
@@ -264,7 +294,8 @@ create or replace function public.record_payment(p_user uuid, p_amount numeric, 
 returns json language plpgsql security definer set search_path = public as $$
 declare v_concept text;
 begin
-  if not public.is_admin() then raise exception 'solo_admin'; end if;
+  if not public.can_manage() then raise exception 'sin_permiso'; end if;
+  if p_amount < 0 then raise exception 'importe_no_valido'; end if;
   select coalesce(nullif(activity, ''), 'Cuota') || coalesce(' ' || nullif(group_days, ''), '') into v_concept from profiles where id = p_user;
   insert into payments (user_id, amount, paid_on, period_to, note, method, sessions, concept)
   values (p_user, coalesce(p_amount, 0), coalesce(p_paid_on, today_es()), p_period_to, coalesce(p_note, ''),
@@ -297,7 +328,7 @@ language sql stable security definer set search_path = public as $$
          pay_status(p.next_payment),
          (select max(e.created_at) from entries e where e.user_id = p.id)
   from profiles p
-  where public.is_admin()
+  where public.can_manage()
   order by p.created_at desc;
 $$;
 grant execute on function public.admin_users() to authenticated;
@@ -915,3 +946,414 @@ returns text language sql stable security definer set search_path = public as $$
   where pay.paid_on >= p_from and pay.paid_on < p_to;
 $$;
 revoke all on function public.payments_csv(date, date) from public, anon, authenticated;
+
+-- =====================================================================
+-- Puestos (personal con login propio) y Vigilancia
+-- =====================================================================
+
+-- Qué puede hacer un puesto (además de registrar pagos, añadir sesiones y ver clientes con las funciones de arriba)
+drop policy if exists "puestos ven bonos" on public.session_packs;
+create policy "puestos ven bonos" on public.session_packs for select using ((select public.is_staff()));
+drop policy if exists "puestos ven entradas" on public.entries;
+create policy "puestos ven entradas" on public.entries for select using ((select public.is_staff()));
+drop policy if exists "puestos ven reservas" on public.bookings;
+create policy "puestos ven reservas" on public.bookings for select using ((select public.is_staff()));
+drop policy if exists "puestos gestionan clases" on public.classes;
+create policy "puestos gestionan clases" on public.classes
+  for all using ((select public.is_staff())) with check ((select public.is_staff()));
+drop policy if exists "puestos ven avisos" on public.notifications;
+create policy "puestos ven avisos" on public.notifications for select using ((select public.is_staff()));
+drop policy if exists "puestos envian avisos" on public.notifications;
+create policy "puestos envian avisos" on public.notifications
+  for insert with check ((select public.is_staff()) and auto_key is null);
+drop policy if exists "puestos suben imagenes" on storage.objects;
+create policy "puestos suben imagenes" on storage.objects
+  for insert to authenticated with check (bucket_id = 'avisos' and (select public.is_staff()));
+
+-- Datos de la cuota de un cliente (los puestos no pueden tocar nada más de la ficha)
+create or replace function public.update_member(p_user uuid, p_activity text, p_fee numeric, p_notes text)
+returns void language plpgsql security definer set search_path = public as $$
+begin
+  if not can_manage() then raise exception 'sin_permiso'; end if;
+  if p_fee < 0 then raise exception 'importe_no_valido'; end if;
+  update profiles set activity = coalesce(p_activity, ''), fee = coalesce(p_fee, 0), notes = coalesce(p_notes, '') where id = p_user;
+end $$;
+
+-- Apuntados a una clase
+create or replace function public.class_attendees(p_class bigint)
+returns table (first_name text, last_name text, phone text)
+language sql stable security definer set search_path = public as $$
+  select p.first_name, p.last_name, p.phone from bookings b join profiles p on p.id = b.user_id
+  where b.class_id = p_class and can_manage() order by b.created_at;
+$$;
+
+-- ---------- Registro de operaciones: solo lo lee el jefe y nadie puede cambiarlo desde la app ----------
+create table if not exists public.audit_log (
+  id           bigint generated always as identity primary key,
+  at           timestamptz not null default now(),
+  actor        uuid,
+  actor_name   text not null default '',
+  actor_role   text not null,           -- puesto / jefe / cliente
+  kind         text not null,           -- acceso / pagos / sesiones / clases / clientes / avisos / puestos / ajustes
+  action       text not null,
+  detail       text not null default '',
+  client_name  text not null default ''
+);
+create index if not exists audit_log_at on public.audit_log (at desc);
+create index if not exists audit_log_actor on public.audit_log (actor, at desc);
+alter table public.audit_log enable row level security;
+drop policy if exists "jefe ve registro" on public.audit_log;
+create policy "jefe ve registro" on public.audit_log for select using (public.is_admin());
+revoke insert, update, delete, truncate on public.audit_log, public.staff from anon, authenticated;
+grant select on public.audit_log, public.staff to authenticated;
+
+create or replace function public.client_name(p_user uuid)
+returns text language sql stable security definer set search_path = public as $$
+  select coalesce((select trim(first_name || ' ' || last_name) from profiles where id = p_user), '');
+$$;
+
+-- Apunta una operación si la hace el jefe o un puesto (lo que hacen los clientes o el sistema no se apunta aquí)
+create or replace function public.audit(p_kind text, p_action text, p_detail text default '', p_client text default '')
+returns void language plpgsql security definer set search_path = public as $$
+declare v_uid uuid := auth.uid(); v_name text; v_role text;
+begin
+  if v_uid is null then return; end if;
+  select name, 'puesto' into v_name, v_role from staff where id = v_uid;
+  if v_role is null then
+    select trim(first_name || ' ' || last_name), 'jefe' into v_name, v_role from profiles where id = v_uid and is_admin;
+  end if;
+  if v_role is null then return; end if;
+  insert into audit_log (actor, actor_name, actor_role, kind, action, detail, client_name)
+  values (v_uid, v_name, v_role, p_kind, p_action, coalesce(p_detail, ''), coalesce(p_client, ''));
+end $$;
+
+-- ¿Viene de esta función de la API? (para no apuntar dos veces lo mismo ni las entradas que cobra el lector)
+create or replace function public.via_rpc(variadic p_names text[])
+returns boolean language sql stable set search_path = public as $$
+  select coalesce(substring(current_setting('request.path', true) from '/rpc/([a-z_]+)$') = any (p_names), false);
+$$;
+
+create or replace function public.eur(n numeric) returns text language sql immutable set search_path = public as $$
+  select replace(to_char(n, 'FM999990.00'), '.', ',') || ' €' $$;
+create or replace function public.dmy(d date) returns text language sql immutable set search_path = public as $$
+  select coalesce(to_char(d, 'DD/MM/YYYY'), '—') $$;
+create or replace function public.dmyh(t timestamptz) returns text language sql stable set search_path = public as $$
+  select to_char(t at time zone 'Europe/Madrid', 'DD/MM/YYYY HH24:MI') $$;
+
+create or replace function public.audit_payments()
+returns trigger language plpgsql security definer set search_path = public as $$
+declare v_client text;
+begin
+  if tg_op = 'INSERT' then
+    perform audit('pagos', 'Registró un pago',
+      eur(new.amount) || ' · ' || new.method || ' · pagado hasta ' || dmy(new.period_to)
+        || case when new.sessions > 0 then ' · ' || new.sessions || ' sesiones' else '' end, client_name(new.user_id));
+    return null;
+  end if;
+  v_client := coalesce(nullif(client_name(old.user_id), ''), to_jsonb(old)->>'client_name', '');
+  if tg_op = 'DELETE' then
+    perform audit('pagos', 'Borró un pago', eur(old.amount) || ' · ' || old.method || ' · del ' || dmy(old.paid_on), v_client);
+  elsif (old.amount, old.method, old.paid_on, old.period_to) is distinct from (new.amount, new.method, new.paid_on, new.period_to) then
+    perform audit('pagos', 'Cambió un pago',
+      eur(old.amount) || ' · ' || old.method || ' · ' || dmy(old.paid_on) || ' → ' || eur(new.amount) || ' · ' || new.method || ' · ' || dmy(new.paid_on), v_client);
+  end if;
+  return null;
+end $$;
+drop trigger if exists audit_payments on public.payments;
+create trigger audit_payments after insert or update or delete on public.payments
+  for each row execute function public.audit_payments();
+
+create or replace function public.audit_packs()
+returns trigger language plpgsql security definer set search_path = public as $$
+declare d int;
+begin
+  if tg_op = 'INSERT' then
+    if via_rpc('record_payment') then return null; end if; -- ya sale en el pago
+    perform audit('sesiones', 'Añadió sesiones', '+' || new.amount || ' · del ' || dmy(new.starts_on) || ' al ' || dmy(new.expires_on), client_name(new.user_id));
+  elsif tg_op = 'UPDATE' then
+    if via_rpc('validate_qr', 'door_sync') then return null; end if; -- entrada por la puerta
+    d := new.remaining - old.remaining;
+    if d <> 0 then
+      perform audit('sesiones', case when d < 0 then 'Quitó sesiones' else 'Devolvió sesiones' end,
+        case when d > 0 then '+' else '' end || d || ' · quedan ' || new.remaining || ' de ' || new.amount, client_name(new.user_id));
+    end if;
+    if (old.amount, old.starts_on, old.expires_on) is distinct from (new.amount, new.starts_on, new.expires_on) then
+      perform audit('sesiones', 'Cambió un bono', old.amount || ' sesiones hasta ' || dmy(old.expires_on) || ' → ' || new.amount || ' hasta ' || dmy(new.expires_on), client_name(new.user_id));
+    end if;
+  elsif exists (select 1 from profiles where id = old.user_id) then -- si no existe, se está borrando el cliente entero
+    perform audit('sesiones', 'Borró un bono', 'quedaban ' || old.remaining || ' de ' || old.amount || ' · hasta ' || dmy(old.expires_on), client_name(old.user_id));
+  end if;
+  return null;
+end $$;
+drop trigger if exists audit_packs on public.session_packs;
+create trigger audit_packs after insert or update or delete on public.session_packs
+  for each row execute function public.audit_packs();
+
+create or replace function public.audit_entries()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if exists (select 1 from profiles where id = old.user_id) then
+    perform audit('sesiones', 'Borró una entrada', dmyh(old.created_at) || ' · ' || old.door, client_name(old.user_id));
+  end if;
+  return null;
+end $$;
+drop trigger if exists audit_entries on public.entries;
+create trigger audit_entries after delete on public.entries for each row execute function public.audit_entries();
+
+create or replace function public.audit_bookings()
+returns trigger language plpgsql security definer set search_path = public as $$
+declare c classes%rowtype;
+begin
+  select * into c from classes where id = old.class_id;
+  if found and old.user_id <> auth.uid() and exists (select 1 from profiles where id = old.user_id) then
+    perform audit('clases', 'Quitó una reserva', c.title || ' · ' || dmyh(c.starts_at), client_name(old.user_id));
+  end if;
+  return null;
+end $$;
+drop trigger if exists audit_bookings on public.bookings;
+create trigger audit_bookings after delete on public.bookings for each row execute function public.audit_bookings();
+
+-- Clases: crear o borrar varias de una vez sale como una sola operación por nombre
+create or replace function public.audit_classes_many()
+returns trigger language plpgsql security definer set search_path = public as $$
+declare r record;
+begin
+  for r in select title, count(*) n, min(starts_at) a, max(starts_at) b from changed group by title loop
+    perform audit('clases', case when tg_op = 'INSERT' then 'Creó ' else 'Borró ' end || case when r.n = 1 then 'una clase' else r.n || ' clases' end,
+      r.title || ' · ' || dmyh(r.a) || case when r.n > 1 then ' → ' || dmyh(r.b) else '' end);
+  end loop;
+  return null;
+end $$;
+drop trigger if exists audit_classes_ins on public.classes;
+create trigger audit_classes_ins after insert on public.classes
+  referencing new table as changed for each statement execute function public.audit_classes_many();
+drop trigger if exists audit_classes_del on public.classes;
+create trigger audit_classes_del after delete on public.classes
+  referencing old table as changed for each statement execute function public.audit_classes_many();
+
+create or replace function public.audit_classes_upd()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  perform audit('clases', 'Cambió una clase', concat_ws(' · ', old.title || ' ' || dmyh(old.starts_at),
+    case when old.title <> new.title then 'nombre → ' || new.title end,
+    case when old.starts_at <> new.starts_at then 'fecha → ' || dmyh(new.starts_at) end,
+    case when old.capacity <> new.capacity then 'plazas ' || old.capacity || ' → ' || new.capacity end,
+    case when old.duration_min <> new.duration_min then 'duración ' || old.duration_min || ' → ' || new.duration_min || ' min' end,
+    case when old.coach <> new.coach then 'monitor → ' || coalesce(nullif(new.coach, ''), 'ninguno') end,
+    case when old.description <> new.description then 'descripción cambiada' end));
+  return null;
+end $$;
+drop trigger if exists audit_classes_upd on public.classes;
+create trigger audit_classes_upd after update on public.classes
+  for each row when (old.* is distinct from new.*) execute function public.audit_classes_upd();
+
+create or replace function public.audit_notices()
+returns trigger language plpgsql security definer set search_path = public as $$
+declare r record;
+begin
+  -- Los avisos automáticos y los que caen al borrar un cliente no cuentan
+  for r in select title, count(*) n, bool_or(user_id is null) todos, min(user_id::text)::uuid uno from changed c
+           where auto_key is null and (tg_op = 'INSERT' or user_id is null or exists (select 1 from profiles p where p.id = c.user_id))
+           group by title loop
+    perform audit('avisos', case when tg_op = 'INSERT' then 'Envió un aviso' else 'Borró un aviso' end,
+      r.title || case when r.todos then ' · para todos' when r.n > 1 then ' · a ' || r.n || ' clientes' else '' end,
+      case when not r.todos and r.n = 1 then client_name(r.uno) else '' end);
+  end loop;
+  return null;
+end $$;
+drop trigger if exists audit_notices_ins on public.notifications;
+create trigger audit_notices_ins after insert on public.notifications
+  referencing new table as changed for each statement execute function public.audit_notices();
+drop trigger if exists audit_notices_del on public.notifications;
+create trigger audit_notices_del after delete on public.notifications
+  referencing old table as changed for each statement execute function public.audit_notices();
+
+create or replace function public.audit_profiles()
+returns trigger language plpgsql security definer set search_path = public as $$
+declare v_detail text;
+begin
+  if tg_op = 'INSERT' then
+    -- Alta de un cliente: un fallo aquí nunca debe impedir el registro
+    begin
+      insert into audit_log (actor, actor_name, actor_role, kind, action, client_name)
+      values (new.id, trim(new.first_name || ' ' || new.last_name), 'cliente', 'clientes', 'Se registró en la app', trim(new.first_name || ' ' || new.last_name));
+    exception when others then raise warning 'audit: %', sqlerrm; end;
+  elsif tg_op = 'DELETE' then
+    if auth.uid() = old.id then
+      insert into audit_log (actor, actor_name, actor_role, kind, action, client_name)
+      values (old.id, trim(old.first_name || ' ' || old.last_name), 'cliente', 'clientes', 'Borró su cuenta', trim(old.first_name || ' ' || old.last_name));
+    else
+      perform audit('clientes', 'Borró un cliente', old.email, trim(old.first_name || ' ' || old.last_name));
+    end if;
+  elsif not via_rpc('record_payment') then -- el pago ya dice hasta cuándo queda pagado
+    v_detail := concat_ws(' · ',
+      case when old.activity <> new.activity then 'actividad: ' || coalesce(nullif(old.activity, ''), '—') || ' → ' || coalesce(nullif(new.activity, ''), '—') end,
+      case when old.fee <> new.fee then 'cuota: ' || eur(old.fee) || ' → ' || eur(new.fee) end,
+      case when old.next_payment is distinct from new.next_payment then 'próximo pago: ' || dmy(old.next_payment) || ' → ' || dmy(new.next_payment) end,
+      case when old.notes <> new.notes then 'notas: ' || coalesce(nullif(new.notes, ''), 'vacías') end,
+      case when (old.first_name, old.last_name) <> (new.first_name, new.last_name) then 'nombre: ' || old.first_name || ' ' || old.last_name || ' → ' || new.first_name || ' ' || new.last_name end,
+      case when old.phone <> new.phone then 'teléfono: ' || old.phone || ' → ' || new.phone end,
+      case when old.email <> new.email then 'correo: ' || old.email || ' → ' || new.email end,
+      case when old.is_admin <> new.is_admin then case when new.is_admin then 'ahora es jefe' else 'ya no es jefe' end end);
+    if v_detail <> '' then perform audit('clientes', 'Cambió la ficha', v_detail, client_name(new.id)); end if;
+  end if;
+  return null;
+end $$;
+drop trigger if exists audit_profiles on public.profiles;
+create trigger audit_profiles after insert or update or delete on public.profiles
+  for each row execute function public.audit_profiles();
+
+create or replace function public.audit_settings()
+returns trigger language plpgsql security definer set search_path = public as $$
+declare v jsonb := to_jsonb(case when tg_op = 'DELETE' then old else new end);
+begin
+  if tg_table_name = 'pages' then
+    perform audit('ajustes', 'Cambió el contenido', case v->>'slug' when 'nutricion' then 'Nutrición' when 'entreno' then 'Entreno Personal' else v->>'slug' end);
+  else
+    perform audit('ajustes', case tg_op when 'INSERT' then 'Creó un lector de puerta' when 'DELETE' then 'Borró un lector de puerta' else 'Cambió un lector de puerta' end, v->>'name');
+  end if;
+  return null;
+end $$;
+drop trigger if exists audit_pages on public.pages;
+create trigger audit_pages after insert or update or delete on public.pages for each row execute function public.audit_settings();
+drop trigger if exists audit_doors on public.door_keys;
+create trigger audit_doors after insert or update or delete on public.door_keys for each row execute function public.audit_settings();
+
+-- Hora de cada inicio de sesión (jefe y puestos). Un fallo aquí nunca debe impedir entrar.
+create or replace function public.audit_login()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  insert into audit_log (actor, actor_name, actor_role, kind, action)
+  select id, name, 'puesto', 'acceso', 'Inició sesión' from staff where id = new.id
+  union all
+  select id, trim(first_name || ' ' || last_name), 'jefe', 'acceso', 'Inició sesión' from profiles where id = new.id and is_admin;
+  return null;
+exception when others then
+  raise warning 'audit_login: %', sqlerrm;
+  return null;
+end $$;
+drop trigger if exists on_auth_login on auth.users;
+create trigger on_auth_login after update of last_sign_in_at on auth.users
+  for each row when (old.last_sign_in_at is distinct from new.last_sign_in_at) execute function public.audit_login();
+
+-- ---------- Solo el jefe puede cambiar la contraseña o el usuario de un puesto ----------
+-- Las funciones del jefe marcan 'gymreto.jefe' dentro de su transacción; cualquier otro camino se rechaza.
+create or replace function public.protect_staff_login()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if coalesce(current_setting('gymreto.jefe', true), '') <> '1' and exists (select 1 from staff where id = new.id) then
+    raise exception 'Solo el jefe puede cambiar los datos de acceso de un puesto';
+  end if;
+  return new;
+end $$;
+drop trigger if exists on_auth_staff_guard on auth.users;
+create trigger on_auth_staff_guard before update on auth.users
+  for each row when (old.encrypted_password is distinct from new.encrypted_password
+    or old.email is distinct from new.email or coalesce(old.email_change, '') <> coalesce(new.email_change, '')
+    or coalesce(old.phone, '') <> coalesce(new.phone, '') or coalesce(old.phone_change, '') <> coalesce(new.phone_change, ''))
+  execute function public.protect_staff_login();
+
+create or replace function public.check_staff_pass(p_pass text)
+returns void language plpgsql immutable set search_path = public as $$
+begin
+  if length(coalesce(p_pass, '')) < 8 or octet_length(p_pass) > 72 then raise exception 'contrasena_corta'; end if;
+end $$;
+
+create or replace function public.staff_create(p_name text, p_login text, p_pass text)
+returns uuid language plpgsql security definer set search_path = public, extensions as $$
+declare v_id uuid := gen_random_uuid(); v_email text := p_login || '@puesto.invalid'; v_name text := trim(coalesce(p_name, ''));
+begin
+  if not is_admin() then raise exception 'solo_admin'; end if;
+  if v_name = '' or coalesce(p_login, '') !~ '^[a-z0-9]+(\.[a-z0-9]+)*$' or length(p_login) > 60 then raise exception 'nombre_no_valido'; end if;
+  perform check_staff_pass(p_pass);
+  if exists (select 1 from staff where login = p_login and deleted_at is null) or exists (select 1 from auth.users where email = v_email) then
+    raise exception 'ya_existe';
+  end if;
+  insert into staff (id, name, login) values (v_id, v_name, p_login);
+  insert into auth.users (instance_id, id, aud, role, email, encrypted_password, email_confirmed_at, raw_app_meta_data, raw_user_meta_data,
+    created_at, updated_at, confirmation_token, recovery_token, email_change_token_new, email_change)
+  values ('00000000-0000-0000-0000-000000000000', v_id, 'authenticated', 'authenticated', v_email, crypt(p_pass, gen_salt('bf', 10)), now(),
+    '{"provider":"email","providers":["email"]}', '{}', now(), now(), '', '', '', '');
+  insert into auth.identities (provider_id, user_id, identity_data, provider, last_sign_in_at, created_at, updated_at)
+  values (v_id::text, v_id, jsonb_build_object('sub', v_id::text, 'email', v_email, 'email_verified', true, 'phone_verified', false), 'email', now(), now(), now());
+  perform audit('puestos', 'Creó un puesto', v_name);
+  return v_id;
+end $$;
+
+create or replace function public.staff_set_password(p_id uuid, p_pass text)
+returns void language plpgsql security definer set search_path = public, extensions as $$
+begin
+  if not is_admin() then raise exception 'solo_admin'; end if;
+  perform check_staff_pass(p_pass);
+  if not exists (select 1 from staff where id = p_id and deleted_at is null) then raise exception 'no_existe'; end if;
+  perform set_config('gymreto.jefe', '1', true);
+  update auth.users set encrypted_password = crypt(p_pass, gen_salt('bf', 10)), updated_at = now() where id = p_id;
+  perform set_config('gymreto.jefe', '', true);
+  delete from auth.sessions where user_id = p_id; -- tiene que volver a entrar con la nueva
+  perform audit('puestos', 'Cambió la contraseña', (select name from staff where id = p_id));
+end $$;
+
+create or replace function public.staff_set_active(p_id uuid, p_active boolean)
+returns void language plpgsql security definer set search_path = public as $$
+begin
+  if not is_admin() then raise exception 'solo_admin'; end if;
+  update staff set active = p_active where id = p_id and deleted_at is null;
+  if not found then raise exception 'no_existe'; end if;
+  update auth.users set banned_until = case when p_active then null else now() + interval '100 years' end where id = p_id;
+  if not p_active then delete from auth.sessions where user_id = p_id; end if;
+  perform audit('puestos', case when p_active then 'Desbloqueó un puesto' else 'Bloqueó un puesto' end, (select name from staff where id = p_id));
+end $$;
+
+-- Quita el login; lo que hizo se conserva en Vigilancia
+create or replace function public.staff_delete(p_id uuid)
+returns void language plpgsql security definer set search_path = public as $$
+begin
+  if not is_admin() then raise exception 'solo_admin'; end if;
+  update staff set active = false, deleted_at = now() where id = p_id and deleted_at is null;
+  if not found then raise exception 'no_existe'; end if;
+  delete from auth.users where id = p_id;
+  perform audit('puestos', 'Eliminó un puesto', (select name from staff where id = p_id));
+end $$;
+
+create or replace function public.staff_list()
+returns table (id uuid, name text, login text, active boolean, deleted boolean, created_at timestamptz,
+  last_login timestamptz, last_action timestamptz, ops_today int)
+language sql stable security definer set search_path = public as $$
+  select s.id, s.name, s.login, s.active, s.deleted_at is not null, s.created_at,
+    (select max(a.at) from audit_log a where a.actor = s.id and a.action = 'Inició sesión'),
+    (select max(a.at) from audit_log a where a.actor = s.id),
+    (select count(*)::int from audit_log a where a.actor = s.id and a.kind <> 'acceso'
+       and a.at >= today_es()::timestamp at time zone 'Europe/Madrid')
+  from staff s where is_admin() order by s.deleted_at is not null, s.name;
+$$;
+
+-- Quién está usando el panel. Si vuelve después de 30 minutos sin hacer nada, se apunta que lo abrió.
+create or replace function public.panel_me()
+returns json language plpgsql security definer set search_path = public as $$
+declare v json;
+begin
+  if is_admin() then select json_build_object('role', 'jefe', 'name', trim(first_name || ' ' || last_name)) into v from profiles where id = auth.uid();
+  elsif is_staff() then select json_build_object('role', 'puesto', 'name', name) into v from staff where id = auth.uid();
+  elsif exists (select 1 from staff where id = auth.uid()) then return json_build_object('role', 'bloqueado');
+  else return json_build_object('role', null); end if;
+  if not exists (select 1 from audit_log where actor = auth.uid() and at > now() - interval '30 minutes') then
+    perform audit('acceso', 'Abrió el panel');
+  end if;
+  return v;
+end $$;
+
+create or replace function public.panel_logout()
+returns void language plpgsql security definer set search_path = public as $$
+begin perform audit('acceso', 'Cerró sesión'); end $$;
+
+revoke all on function public.audit(text, text, text, text), public.client_name(uuid), public.check_staff_pass(text),
+  public.audit_payments(), public.audit_packs(), public.audit_entries(), public.audit_bookings(), public.audit_classes_many(),
+  public.audit_classes_upd(), public.audit_notices(), public.audit_profiles(), public.audit_settings(), public.audit_login(),
+  public.protect_staff_login() from public, anon, authenticated;
+revoke all on function public.update_member(uuid, text, numeric, text), public.class_attendees(bigint),
+  public.staff_create(text, text, text), public.staff_set_password(uuid, text), public.staff_set_active(uuid, boolean),
+  public.staff_delete(uuid), public.staff_list(), public.panel_me(), public.panel_logout() from public, anon;
+grant execute on function public.update_member(uuid, text, numeric, text), public.class_attendees(bigint),
+  public.staff_create(text, text, text), public.staff_set_password(uuid, text), public.staff_set_active(uuid, boolean),
+  public.staff_delete(uuid), public.staff_list(), public.panel_me(), public.panel_logout() to authenticated;
+grant execute on function public.is_staff(), public.can_manage() to anon, authenticated;

@@ -1,4 +1,4 @@
-import { sb, $, esc, nl2br, fmtDate, fmtTime, fmtDateTime, MONTHS, REASONS, toast, drawQR, qrSig, connection, watchUpdates } from './common.js?v=31';
+import { sb, $, esc, nl2br, fmtDate, fmtTime, fmtDateTime, MONTHS, REASONS, toast, drawQR, qrSig, connection, watchUpdates } from './common.js?v=32';
 
 let me = null;          // perfil
 let calY, calM, selDay; // calendario
@@ -156,6 +156,7 @@ async function start() {
     if (stored?.user && cacheGet('gr_me')?.id === stored.user.id) user = stored.user;
   }
   if (!user) return showAuth();
+  if (user.email?.endsWith('@puesto.invalid')) return location.replace('admin.html'); // un puesto no es un cliente
   let { data, error } = await sb.from('profiles').select('*').eq('id', user.id).maybeSingle();
   if (error && cacheGet('gr_me')?.id === user.id) { data = cacheGet('gr_me'); error = null; showOffline(true); }
   else if (data) { cacheSet('gr_me', data); showOffline(false); }
