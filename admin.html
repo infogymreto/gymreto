@@ -7,7 +7,7 @@
   <title>GymReto · Panel</title>
   <link rel="icon" href="favicon.png">
   <link rel="apple-touch-icon" href="apple-touch-icon.png">
-  <link rel="stylesheet" href="css/style.css?v=32">
+  <link rel="stylesheet" href="css/style.css?v=33">
 </head>
 <body class="admin">
   <div id="login" class="screen hidden">
@@ -15,7 +15,7 @@
     <form id="panelLogin" class="card form">
       <h3>Entrar al panel</h3>
       <div id="knownUsers" class="chips"></div>
-      <label>Nombre (el jefe, su correo)<input name="user" required autocomplete="username" autocapitalize="words"></label>
+      <label>Correo<input name="user" required autocomplete="username" autocapitalize="none"></label>
       <label>Contraseña<input type="password" name="password" required autocomplete="current-password"></label>
       <p id="loginMsg" class="alert-item amber hidden"></p>
       <button class="btn primary">Entrar</button>
@@ -28,7 +28,7 @@
       <img src="helmet.png" alt="">
       <strong id="panelTitle"></strong>
       <span class="spacer"></span>
-      <a class="chip only-boss" href="index.html">App</a>
+      <a id="goApp" class="chip" href="index.html">App</a>
       <button id="panelOut" class="chip" type="button">Salir</button>
     </header>
     <nav class="admin-tabs">
@@ -190,17 +190,12 @@
 
       <!-- Puestos: personal con su propio login -->
       <div id="tab-staff" class="tab hidden">
-        <form id="staffForm" class="card form" autocomplete="off">
-          <h3>Crear puesto</h3>
-          <div class="row2">
-            <label>Nombre completo<input name="name" required maxlength="60" placeholder="Ej. Marín López"></label>
-            <label>Contraseña<input name="pass" required minlength="8" maxlength="72" autocomplete="off" placeholder="Mínimo 8 caracteres"></label>
-          </div>
-          <p class="muted small" id="staffHint"></p>
-          <button class="btn primary">Crear puesto</button>
+        <div class="card">
+          <h3>Dar un puesto</h3>
+          <p>La persona se registra en la app como cualquier cliente. Después, abre su ficha en <b>Usuarios</b> y pulsa <b>Ofrecer puesto</b>. Cuando entre con su correo y su contraseña, irá directa al panel.</p>
           <p class="muted small">Un puesto puede ver clientes, registrar pagos, añadir sesiones, gestionar clases y enviar avisos.
-            No puede ver el dinero total ni el historial de pagos, borrar pagos, sesiones, clientes ni avisos, ni cambiar su contraseña.</p>
-        </form>
+            No puede ver el dinero total ni el historial de pagos, ni borrar pagos, sesiones, clientes o avisos.</p>
+        </div>
         <div id="staffList"></div>
       </div>
 
@@ -323,6 +318,16 @@
       <h3>Clases reservadas</h3>
       <div id="uBookings" class="list"></div>
 
+      <form id="offerForm" class="card form only-boss">
+        <h3>👤 Puesto</h3>
+        <p class="muted small" id="offerInfo"></p>
+        <label>Nombre del puesto<input name="name" required maxlength="60"></label>
+        <div class="row-btns">
+          <button class="btn small primary" id="offerYes"></button>
+          <button class="btn small danger" id="offerNo" type="button">Quitar puesto</button>
+        </div>
+      </form>
+
       <div id="delClientBox" class="card danger-zone only-boss">
         <button class="btn small danger" id="delClient" type="button">🗑 Borrar cliente</button>
         <div id="delClientAsk" class="hidden">
@@ -343,8 +348,8 @@
     function showErr(m) { var d = document.getElementById('jsErr') || document.body.appendChild(Object.assign(document.createElement('div'), { id: 'jsErr' }));
       d.textContent = 'Error: ' + m; }
   </script>
-  <div class="ver">v32</div>
+  <div class="ver">v33</div>
   <script src="vendor/supabase.js"></script>
-  <script type="module" src="js/admin.js?v=32"></script>
+  <script type="module" src="js/admin.js?v=33"></script>
 </body>
 </html>

@@ -1,5 +1,5 @@
-import { sb, $, esc, nl2br, fmtDate, fmtTime, fmtDateTime, MONTHS, toast, renderMonth, drawQR, testBases, watchUpdates } from './common.js?v=32';
-import { loadStaff, loadWatch, loginOf, STAFF_DOMAIN } from './puestos.js?v=32';
+import { sb, $, esc, nl2br, fmtDate, fmtTime, fmtDateTime, MONTHS, toast, renderMonth, drawQR, testBases, watchUpdates } from './common.js?v=33';
+import { drawOffer, loadStaff, loadWatch, loginOf, STAFF_DOMAIN } from './puestos.js?v=33';
 
 let users = [];
 let current = null;
@@ -22,7 +22,9 @@ if (!isBoss && !isStaff) {
   $('#panel').classList.remove('hidden');
   $('#panelTitle').textContent = isBoss ? 'Panel del jefe' : access.name;
   $('#panelOut').onclick = async () => { await sb.rpc('panel_logout'); signOut(); };
-  rememberUser(isBoss ? 'Jefe' : access.name, isBoss ? session.user.email : access.name);
+  $('#goApp').onclick = () => sessionStorage.setItem('gr_app', '1');
+  $('#goApp').classList.toggle('hidden', session.user.email.endsWith(STAFF_DOMAIN));
+  rememberUser(isBoss ? 'Jefe' : access.name, session.user.email.endsWith(STAFF_DOMAIN) ? access.name : session.user.email);
   // Si el jefe bloquea el puesto o le cambia la contraseña, se cierra su panel
   if (isStaff) setInterval(async () => { const { data } = await sb.rpc('is_staff'); if (data === false) signOut(); }, 60000);
   const now = new Date(); calY = now.getFullYear(); calM = now.getMonth(); selDay = now.getDate();
@@ -232,6 +234,8 @@ async function openUser(id) {
   payHint(); addHint();
   $('#delClientBox').classList.toggle('hidden', current.is_admin); // el jefe no se puede borrar
   askDelClient(false);
+  $('#userDlg').dataset.client = current.id;
+  if (isBoss) drawOffer(current);
   renderUserHead();
   $('#userDlg').showModal();
   loadUserDetail();
