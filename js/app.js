@@ -1,4 +1,5 @@
-import { sb, $, esc, nl2br, fmtDate, fmtTime, fmtDateTime, MONTHS, REASONS, toast, drawQR, qrSig, connection, watchUpdates } from './common.js?v=32';
+import { sb, $, esc, nl2br, fmtDate, fmtTime, fmtDateTime, MONTHS, REASONS, toast, drawQR, qrSig, connection, watchUpdates } from './common.js?v=33';
+import { bindParq, initParq, clearParq } from './parq.js?v=33';
 
 let me = null;          // perfil
 let calY, calM, selDay; // calendario
@@ -96,6 +97,7 @@ $('#forgot').onclick = async () => {
 };
 
 $('#logout').onclick = () => sb.auth.signOut();
+bindParq();
 
 // ---------------- Borrar mi cuenta ----------------
 $('#delAccount').onclick = () => { $('#delWord').value = ''; $('#delYes').disabled = true; $('#delDlg').showModal(); };
@@ -135,6 +137,7 @@ function askNewPassword() {
 
 function showAuth() {
   me = null;
+  clearParq();
   $('#app').classList.add('hidden');
   $('#auth').classList.remove('hidden');
   document.body.classList.remove('in-app');
@@ -179,6 +182,7 @@ async function start() {
   $('#adminLink').classList.toggle('hidden', !me.is_admin);
   $('#delAccount').classList.toggle('hidden', me.is_admin);
   loadHome();
+  initParq(me);
   const now = new Date(); calY = now.getFullYear(); calM = now.getMonth(); selDay = null;
 }
 
@@ -471,4 +475,4 @@ $('#installLink').onclick = doInstall;
 $('#iosClose').onclick = () => $('#iosDlg').close();
 $('#installClose').onclick = () => { localStorage.setItem('install_closed', '1'); hideInstall(); };
 
-watchUpdates(() => document.getElementById('qrBox').classList.contains('hidden') && !document.activeElement?.matches('input,textarea,select'));
+watchUpdates(() => !document.querySelector('dialog[open]') && document.getElementById('qrBox').classList.contains('hidden') && !document.activeElement?.matches('input,textarea,select'));
