@@ -138,6 +138,7 @@ async function start() {
     if (stored?.user && cacheGet('gr_me')?.id === stored.user.id) user = stored.user;
   }
   if (!user) return showAuth();
+  if (user.email?.endsWith('@puesto.invalid')) return location.replace('admin.html'); // un puesto no es un cliente
   let { data, error } = await sb.from('profiles').select('*').eq('id', user.id).maybeSingle();
   if (error && cacheGet('gr_me')?.id === user.id) { data = cacheGet('gr_me'); error = null; showOffline(true); }
   else if (data) { cacheSet('gr_me', data); showOffline(false); }

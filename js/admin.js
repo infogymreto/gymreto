@@ -1,19 +1,56 @@
 import { sb, $, esc, nl2br, fmtDate, fmtTime, fmtDateTime, MONTHS, toast, renderMonth, drawQR, testBases, watchUpdates } from './common.js?v=30';
+import { loadStaff, loadWatch, loginOf, STAFF_DOMAIN } from './puestos.js?v=30';
 
 let users = [];
 let current = null;
 let calY, calM, selDay, monthClasses = [], focusCls = null;
 
-// ---------- Acceso solo admin ----------
-const { data: { user } } = await sb.auth.getUser();
-const { data: prof } = user ? await sb.from('profiles').select('is_admin').eq('id', user.id).single() : { data: null };
-if (!prof?.is_admin) {
-  $('#denied').classList.remove('hidden');
+// ---------- Acceso: el jefe o un puesto ----------
+// Lo que puede hacer cada uno lo decide la base de datos; aquí solo se esconde lo que no puede usar.
+const { data: { session } } = await sb.auth.getSession();
+const { data: access, error: accessErr } = session ? await sb.rpc('panel_me') : { data: null };
+const isBoss = access?.role === 'jefe', isStaff = access?.role === 'puesto';
+const signOut = async () => { await sb.auth.signOut({ scope: 'local' }); location.reload(); };
+if (!isBoss && !isStaff) {
+  $('#login').classList.remove('hidden');
+  if (accessErr) loginMsg('No hay conexión con el servidor. Recarga la página.');
+  else if (access?.role === 'bloqueado') { await sb.auth.signOut({ scope: 'local' }); loginMsg('Tu acceso ya no está activo. Habla con el jefe.'); }
+  else if (session) loginMsg('La cuenta abierta en este aparato es de cliente. Entra aquí con un usuario del panel.');
+  drawKnown();
 } else {
+  document.body.classList.toggle('puesto', isStaff);
   $('#panel').classList.remove('hidden');
+  $('#panelTitle').textContent = isBoss ? 'Panel del jefe' : access.name;
+  $('#panelOut').onclick = async () => { await sb.rpc('panel_logout'); signOut(); };
+  rememberUser(isBoss ? 'Jefe' : access.name, isBoss ? session.user.email : access.name);
+  // Si el jefe bloquea el puesto o le cambia la contraseña, se cierra su panel
+  if (isStaff) setInterval(async () => { const { data } = await sb.rpc('is_staff'); if (data === false) signOut(); }, 60000);
   const now = new Date(); calY = now.getFullYear(); calM = now.getMonth(); selDay = now.getDate();
   setTimeout(loadUsers, 0); // después de cargar todo el archivo
 }
+
+function loginMsg(t) { $('#loginMsg').textContent = t; $('#loginMsg').classList.remove('hidden'); }
+// Usuarios que ya han entrado en este aparato: se eligen con un toque (la contraseña no se guarda)
+function knownUsers() { try { return JSON.parse(localStorage.getItem('gr_panel_users')) || []; } catch { return []; } }
+function rememberUser(name, user) {
+  localStorage.setItem('gr_panel_users', JSON.stringify([{ name, user }, ...knownUsers().filter(k => k.user !== user)].slice(0, 8)));
+}
+function drawKnown() {
+  $('#knownUsers').innerHTML = knownUsers().map((k, i) => `<button type="button" class="chip" data-i="${i}">${esc(k.name)}</button>`).join('');
+  $('#knownUsers').querySelectorAll('button').forEach(b => b.onclick = () => {
+    $('#panelLogin').user.value = knownUsers()[b.dataset.i].user; $('#panelLogin').password.focus();
+  });
+}
+$('#panelLogin').onsubmit = async e => {
+  e.preventDefault();
+  const f = e.target, b = f.querySelector('button.primary'), user = f.user.value.trim();
+  b.disabled = true;
+  const { error } = await sb.auth.signInWithPassword({ email: user.includes('@') ? user : loginOf(user) + STAFF_DOMAIN, password: f.password.value });
+  if (!error) return location.reload();
+  b.disabled = false; f.password.value = '';
+  loginMsg(/banned/i.test(error.message) ? 'Tu acceso está bloqueado. Habla con el jefe.'
+    : /invalid|credentials/i.test(error.message) ? 'Usuario o contraseña incorrectos.' : 'No se pudo entrar. Inténtalo otra vez en un momento.');
+};
 
 // ---------- Caja fuerte: el dinero se ve solo con el código ----------
 const PIN_HASH = '7b9dfb0addc5e1b25924802ec62451f42bf034dc6f9e69283bc2ce020be6f40e';
@@ -48,7 +85,7 @@ document.querySelectorAll('[data-tab]').forEach(b => b.onclick = async () => {
   if (b.dataset.tab === 'payments' && !(await askPin())) return;
   document.querySelectorAll('[data-tab]').forEach(x => x.classList.toggle('active', x === b));
   document.querySelectorAll('.tab').forEach(t => t.classList.toggle('hidden', t.id !== 'tab-' + b.dataset.tab));
-  ({ users: loadUsers, classes: loadMonth, payments: loadPayments, notices: loadNotices, content: loadContent, door: loadDoor })[b.dataset.tab]();
+  ({ users: loadUsers, classes: loadMonth, payments: loadPayments, notices: loadNotices, content: loadContent, door: loadDoor, staff: loadStaff, watch: loadWatch })[b.dataset.tab]();
 });
 
 // ---------- Usuarios ----------
@@ -81,8 +118,8 @@ function drawStats() {
   const altas = members().filter(u => (u.created_at || '').slice(0, 7) === todayStr().slice(0, 7)).length;
   const occ = k.plazas ? Math.round(k.apuntados / k.plazas * 100) : 0;
   $('#stats').innerHTML = `
-    <button class="card stat money" data-money><strong>${money(k.cobradoMes || 0)}</strong><span>Cobrado este mes</span><em class="${!moneyOpen || diff === null ? '' : diff >= 0 ? 'up' : 'down'}">${moneyOpen ? vsTxt : 'Pulsa para ver'}</em></button>
-    <button class="card stat red" ${moneyOpen ? 'data-f="vencido"' : 'data-money'}><strong>${money(porCobrar)}</strong><span>Por cobrar</span><em>${venc.length} cuota${venc.length === 1 ? '' : 's'} vencida${venc.length === 1 ? '' : 's'}</em></button>
+    <button class="card stat money only-boss" data-money><strong>${money(k.cobradoMes || 0)}</strong><span>Cobrado este mes</span><em class="${!moneyOpen || diff === null ? '' : diff >= 0 ? 'up' : 'down'}">${moneyOpen ? vsTxt : 'Pulsa para ver'}</em></button>
+    <button class="card stat red only-boss" ${moneyOpen ? 'data-f="vencido"' : 'data-money'}><strong>${money(porCobrar)}</strong><span>Por cobrar</span><em>${venc.length} cuota${venc.length === 1 ? '' : 's'} vencida${venc.length === 1 ? '' : 's'}</em></button>
     <div class="card stat"><strong>${k.entradasHoy || 0}</strong><span>Entradas hoy</span><em>${k.entradasSemana || 0} esta semana</em></div>
     <div class="card stat"><strong>${k.clasesHoy || 0}</strong><span>Clases hoy</span><em>${k.clasesHoy ? `${k.apuntados}/${k.plazas} plazas · ${occ}%` : 'sin clases'}</em></div>
     <div class="card stat green"><strong>${altas}</strong><span>Altas este mes</span><em>${members().length} miembros en total</em></div>
@@ -295,9 +332,8 @@ $('#addForm').onsubmit = e => {
 $('#memberForm').onsubmit = e => {
   e.preventDefault();
   const f = e.target;
-  const row = { activity: f.activity.value.trim(), fee: +f.fee.value || 0, notes: f.notes.value.trim() };
   saving(f, async () => {
-    const { error } = await sb.from('profiles').update(row).eq('id', current.id);
+    const { error } = await sb.rpc('update_member', { p_user: current.id, p_activity: f.activity.value.trim(), p_fee: +f.fee.value || 0, p_notes: f.notes.value.trim() });
     return error?.message;
   }, 'Datos guardados');
 };
@@ -487,8 +523,8 @@ function drawDay() {
   const showAtt = async id => {
     const box = $('#att-' + id);
     if (!box) return;
-    const { data } = await sb.from('bookings').select('profiles(first_name,last_name,phone)').eq('class_id', id);
-    box.innerHTML = (data || []).map((x, i) => `${i + 1}. ${esc(x.profiles.first_name)} ${esc(x.profiles.last_name)} <span class="muted">(${esc(x.profiles.phone)})</span>`).join('<br>') || 'Nadie apuntado todavía.';
+    const { data } = await sb.rpc('class_attendees', { p_class: id });
+    box.innerHTML = (data || []).map((x, i) => `${i + 1}. ${esc(x.first_name)} ${esc(x.last_name)} <span class="muted">(${esc(x.phone)})</span>`).join('<br>') || 'Nadie apuntado todavía.';
   };
   // Al pulsar el día se abren las listas de apuntados
   list.forEach(c => showAtt(c.id));
@@ -615,7 +651,7 @@ $('#cleanYes').onclick = async () => {
   toast('Avisos antiguos borrados');
   if (!$('#tab-notices').classList.contains('hidden')) loadNotices();
 };
-if (prof?.is_admin) {
+if (isBoss) {
   checkOldNotices();
   setInterval(() => { if (!document.hidden) checkOldNotices(); }, 5 * 60000);
 }
