@@ -1,4 +1,4 @@
-import { sb, $, esc, nl2br, fmtDate, fmtTime, fmtDateTime, MONTHS, REASONS, toast, drawQR, qrSig, connection, watchUpdates } from './common.js?v=30';
+import { sb, $, esc, nl2br, fmtDate, fmtTime, fmtDateTime, MONTHS, REASONS, toast, drawQR, qrSig, connection, watchUpdates } from './common.js?v=32';
 
 let me = null;          // perfil
 let calY, calM, selDay; // calendario
@@ -97,6 +97,24 @@ $('#forgot').onclick = async () => {
 
 $('#logout').onclick = () => sb.auth.signOut();
 
+// ---------------- Borrar mi cuenta ----------------
+$('#delAccount').onclick = () => { $('#delWord').value = ''; $('#delYes').disabled = true; $('#delDlg').showModal(); };
+$('#delClose').onclick = $('#delNo').onclick = () => $('#delDlg').close();
+$('#delWord').oninput = e => { $('#delYes').disabled = e.target.value.trim().toUpperCase() !== 'BORRAR'; };
+$('#delForm').onsubmit = async e => {
+  e.preventDefault();
+  const b = $('#delYes'); b.disabled = true; b.textContent = 'Borrando…';
+  const { data, error } = await sb.rpc('delete_my_account');
+  b.textContent = 'Borrar mi cuenta para siempre';
+  if (error || !data?.ok) { b.disabled = false; return toast('No se pudo borrar la cuenta. Inténtalo de nuevo o pregunta en recepción.', false); }
+  // Borra también lo que quedaba guardado en el móvil
+  ['gr_me', 'gr_status_' + me.id, 'gr_secret_' + me.id].forEach(k => localStorage.removeItem(k));
+  $('#delDlg').close();
+  await sb.auth.signOut({ scope: 'local' }).catch(() => {});
+  showAuth();
+  authMsg('Tu cuenta se ha borrado. ¡Gracias por entrenar con nosotros!');
+};
+
 // (no se llama a Supabase dentro del callback directamente: setTimeout evita bloqueos)
 sb.auth.onAuthStateChange((event, session) => setTimeout(async () => {
   if (event === 'PASSWORD_RECOVERY') {
@@ -159,6 +177,7 @@ async function start() {
   document.body.classList.add('in-app');
   $('#userName').textContent = me.first_name;
   $('#adminLink').classList.toggle('hidden', !me.is_admin);
+  $('#delAccount').classList.toggle('hidden', me.is_admin);
   loadHome();
   const now = new Date(); calY = now.getFullYear(); calM = now.getMonth(); selDay = null;
 }

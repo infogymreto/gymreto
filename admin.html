@@ -7,7 +7,7 @@
   <title>GymReto · Panel</title>
   <link rel="icon" href="favicon.png">
   <link rel="apple-touch-icon" href="apple-touch-icon.png">
-  <link rel="stylesheet" href="css/style.css?v=30">
+  <link rel="stylesheet" href="css/style.css?v=32">
 </head>
 <body class="admin">
   <div id="login" class="screen hidden">
@@ -47,6 +47,7 @@
       <div id="tab-users" class="tab">
         <div class="stats" id="stats"></div>
         <button id="lockMoney" class="link small hidden" type="button">🔒 Ocultar importes</button>
+        <div id="goneBar" class="alert only-boss hidden"></div>
         <div class="filters">
           <input id="search" class="search" placeholder="Buscar por nombre, teléfono, correo o actividad">
           <div class="chips" id="filterChips">
@@ -61,6 +62,11 @@
         <div class="table-wrap"><table id="usersTable"><thead><tr>
           <th>Nombre</th><th>Teléfono</th><th>Actividad</th><th>Cuota</th><th>Sesiones</th><th>Próximo pago</th><th>Situación</th>
         </tr></thead><tbody></tbody></table></div>
+        <details id="goneBox" class="card gone-box only-boss hidden">
+          <summary>Clientes borrados (<span id="goneCount"></span>)</summary>
+          <p class="muted small">Sus pagos siguen en la pestaña Pagos.</p>
+          <div id="goneList" class="list"></div>
+        </details>
       </div>
 
       <!-- Clases -->
@@ -316,6 +322,18 @@
       <div id="uEntries" class="list"></div>
       <h3>Clases reservadas</h3>
       <div id="uBookings" class="list"></div>
+
+      <div id="delClientBox" class="card danger-zone only-boss">
+        <button class="btn small danger" id="delClient" type="button">🗑 Borrar cliente</button>
+        <div id="delClientAsk" class="hidden">
+          <p><b>¿Borrar a <span id="delClientName"></span>?</b></p>
+          <p class="small muted">Se borran su cuenta, sus sesiones, sus entradas y sus reservas, y no se puede deshacer. Su historial de pagos se conserva.</p>
+          <div class="row-btns">
+            <button class="btn small ghost" id="delClientNo" type="button">Cancelar</button>
+            <button class="btn small danger" id="delClientYes" type="button">Sí, borrar</button>
+          </div>
+        </div>
+      </div>
     </div>
   </dialog>
 
@@ -325,8 +343,8 @@
     function showErr(m) { var d = document.getElementById('jsErr') || document.body.appendChild(Object.assign(document.createElement('div'), { id: 'jsErr' }));
       d.textContent = 'Error: ' + m; }
   </script>
-  <div class="ver">v30</div>
+  <div class="ver">v32</div>
   <script src="vendor/supabase.js"></script>
-  <script type="module" src="js/admin.js?v=30"></script>
+  <script type="module" src="js/admin.js?v=32"></script>
 </body>
 </html>
