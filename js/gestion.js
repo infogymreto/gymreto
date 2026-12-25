@@ -9,6 +9,7 @@ const fd = s => s ? s.slice(0, 10).split('-').reverse().join('/') : '—';
 const num = n => (Number(n) || 0).toLocaleString('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2, useGrouping: 'always' });
 const euro = n => num(n) + ' €';
 const sum = (rows, k = 'amount') => rows.reduce((a, r) => a + Math.round(Number(r[k]) * 100), 0) / 100;
+const nPays = l => `${l.length} pago${l.length === 1 ? '' : 's'}`;
 const METHODS = ['efectivo', 'tarjeta', 'bizum', 'transferencia'];
 const ERRORS = {
   pago_facturado: 'Ese pago ya está en una factura global. Si es la última, bórrala antes',
@@ -132,19 +133,20 @@ const KINDS = {
   pagos: {
     title: 'Pagos', fetch: fetchPayments, date: 'paid_on', totalAt: 6, right: [4, 6],
     head: ['Fecha', 'Cliente', 'Teléfono', 'Concepto', 'Sesiones', 'Método', 'Importe', 'Pagado hasta'],
-    row: p => [fd(p.paid_on), payName(p) + (p.profiles ? '' : ' (borrado)'), payPhone(p), p.concept, p.sessions, p.method, num(p.amount), p.period_to ? fd(p.period_to) : ''],
+    row: (p, n = num) => [fd(p.paid_on), payName(p) + (p.profiles ? '' : ' (borrado)'), payPhone(p), p.concept, p.sessions, p.method, n(p.amount), p.period_to ? fd(p.period_to) : ''],
   },
   gastos: {
     title: 'Gastos', fetch: fetchExpenses, date: 'spent_on', totalAt: 5, right: [5],
     head: ['Fecha', 'Concepto', 'Categoría', 'Proveedor / nº factura', 'Método', 'Importe'],
-    row: x => [fd(x.spent_on), x.concept, x.category, x.supplier, x.method, num(x.amount)],
+    row: (x, n = num) => [fd(x.spent_on), x.concept, x.category, x.supplier, x.method, n(x.amount)],
   },
 };
-const totalRow = (k, rows) => k.head.map((_, i) => i === k.totalAt ? num(sum(rows)) : i === k.totalAt - 1 ? 'Total' : '');
+const totalRow = (k, rows, n = num) => k.head.map((_, i) => i === k.totalAt ? n(sum(rows)) : i === k.totalAt - 1 ? 'Total' : '');
+const plain = n => Number(n).toFixed(2).replace('.', ','); // sin puntos de miles, para que Excel lo lea como número
 function saveCsv(k, rows, name) {
   // Un texto que empieza por = + - @ Excel lo tomaría como fórmula: se le pone delante un apóstrofo
   const cell = v => { v = String(v ?? ''); if (/^[=@\t\r]|^[+-](?![\d .,]+$)/.test(v)) v = "'" + v; return `"${v.replace(/"/g, '""')}"`; };
-  const lines = [k.head, ...rows.map(k.row), totalRow(k, rows)].map(r => r.map(cell).join(';'));
+  const lines = [k.head, ...rows.map(r => k.row(r, plain)), totalRow(k, rows, plain)].map(r => r.map(cell).join(';'));
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob(['\ufeff' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' }));
   a.download = name + '.csv'; a.click();
@@ -174,7 +176,7 @@ async function savePdf(k, rows, name, period) {
   const doc = await newPdf(k.head.length > 6 ? 'landscape' : 'portrait');
   doc.setFont('helvetica', 'bold').setFontSize(16).text(`GymReto · ${k.title}`, 14, 16);
   doc.setFont('helvetica', 'normal').setFontSize(10).setTextColor(90).text(period, 14, 22);
-  doc.autoTable({ ...TABLE, startY: 27, head: [k.head], body: rows.map(k.row), foot: [totalRow(k, rows)], didParseCell: rightCols(k.right) });
+  doc.autoTable({ ...TABLE, startY: 27, head: [k.head], body: rows.map(r => k.row(r)), foot: [totalRow(k, rows)], didParseCell: rightCols(k.right) });
   pageNumbers(doc);
   doc.save(name + '.pdf');
 }
@@ -257,13 +259,13 @@ function drawCash() {
   const mine = cash.filter(billable), unknown = cash.filter(p => !p.invoice_id && !METHODS.includes(p.method));
   const done = cash.filter(p => p.invoice_id), other = cash.filter(p => METHODS.includes(p.method) && p.method !== 'efectivo');
   const total = sum(mine), rate = Number(fiscal.vat_rate), [base, vat] = split(total, rate);
-  $('#invTotals').innerHTML = `<div class="card stat"><strong>${euro(total)}</strong><span>Ventas en efectivo</span><em>${mine.length} pagos, IVA incluido</em></div>
+  $('#invTotals').innerHTML = `<div class="card stat"><strong>${euro(total)}</strong><span>Ventas en efectivo</span><em>${nPays(mine)}, IVA incluido</em></div>
     <div class="card stat"><strong>${euro(base)}</strong><span>Base imponible</span></div>
     <div class="card stat"><strong>${euro(vat)}</strong><span>IVA ${String(rate).replace('.', ',')} %</span></div>`;
   $('#invNotes').innerHTML = [
-    unknown.length && `<p class="alert-item amber">⚠️ ${unknown.length} pagos no tienen método. Márcalos en la lista de abajo: solo entran los que pongas en efectivo.</p>`,
-    done.length && `<p class="muted small">${done.length} pagos (${euro(sum(done))}) ya están en otra factura y no se repiten.</p>`,
-    other.length && `<p class="muted small">Fuera de la factura: ${other.length} pagos con tarjeta, bizum o transferencia (${euro(sum(other))}).</p>`,
+    unknown.length && `<p class="alert-item amber">⚠️ Sin método: ${nPays(unknown)}. Márcalo en la lista de abajo: solo entra en la factura lo que pongas en efectivo.</p>`,
+    done.length && `<p class="muted small">Ya en otra factura, no se repite: ${nPays(done)} (${euro(sum(done))}).</p>`,
+    other.length && `<p class="muted small">Fuera de la factura: ${nPays(other)} con tarjeta, bizum o transferencia (${euro(sum(other))}).</p>`,
   ].filter(Boolean).join('');
   const rows = [...unknown, ...mine], body = $('#cashTable tbody');
   $('#cashCount').textContent = rows.length;
