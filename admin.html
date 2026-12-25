@@ -34,7 +34,7 @@
     <nav class="admin-tabs">
       <button data-tab="users" class="active">Usuarios</button>
       <button data-tab="classes">Clases</button>
-      <button class="only-boss" data-tab="payments">Pagos</button>
+      <button class="only-boss" data-tab="gestion">Gestión</button>
       <button data-tab="notices">Avisos</button>
       <button class="only-boss" data-tab="content">Contenido</button>
       <button class="only-boss" data-tab="door">Puerta</button>
@@ -64,7 +64,7 @@
         </tr></thead><tbody></tbody></table></div>
         <details id="goneBox" class="card gone-box only-boss hidden">
           <summary>Clientes borrados (<span id="goneCount"></span>)</summary>
-          <p class="muted small">Sus pagos siguen en la pestaña Pagos.</p>
+          <p class="muted small">Sus pagos siguen en Gestión, en Pagos.</p>
           <div id="goneList" class="list"></div>
         </details>
       </div>
@@ -110,22 +110,111 @@
         <div id="dayClasses" class="list"></div>
       </div>
 
-      <!-- Historial de pagos -->
-      <div id="tab-payments" class="tab hidden">
-        <div class="card pay-filters">
-          <label>Mes<input type="month" id="payMonth"></label>
-          <label>Método<select id="payMethod"><option value="">Todos</option><option>efectivo</option><option>tarjeta</option><option>bizum</option><option>transferencia</option></select></label>
-          <label class="grow">Buscar cliente<input id="paySearch" placeholder="Nombre o teléfono"></label>
+      <!-- Gestión: pagos, gastos y factura global (solo el jefe, con código) -->
+      <div id="tab-gestion" class="tab hidden">
+        <div class="seg" id="gViews">
+          <button data-g="pays" type="button">Pagos</button><button data-g="exps" type="button">Gastos</button><button data-g="inv" type="button">Factura global</button>
         </div>
-        <div class="stats" id="payStats"></div>
-        <div class="row-btns wrap">
-          <button class="btn primary small" id="dlMonth">⬇️ Descargar mes (Excel)</button>
-          <button class="btn ghost small" id="dlYear">⬇️ Descargar año completo</button>
+        <div id="gMonthBox">
+          <div class="card pay-filters"><label>Mes<input type="month" id="gMonth"></label></div>
+          <div class="stats" id="gStats"></div>
         </div>
-        <div class="table-wrap"><table id="payTable"><thead><tr>
-          <th>Fecha</th><th>Cliente</th><th>Concepto</th><th>Sesiones</th><th>Método</th><th>Importe</th><th>Pagado hasta</th>
-        </tr></thead><tbody></tbody></table></div>
-        <p class="muted small">Solo se carga el mes elegido, así la web va rápida aunque haya años de pagos. El día 1 de cada mes te llega por correo el resumen del mes anterior con el Excel adjunto.</p>
+
+        <div id="g-pays">
+          <div class="card pay-filters">
+            <label>Método<select id="payMethod"><option value="">Todos</option><option>efectivo</option><option>tarjeta</option><option>bizum</option><option>transferencia</option><option>sin indicar</option></select></label>
+            <label class="grow">Buscar cliente<input id="paySearch" placeholder="Nombre o teléfono"></label>
+          </div>
+          <div class="stats" id="payStats"></div>
+          <div class="row-btns wrap">
+            <button class="btn primary small" data-dl="pagos-mes-excel" type="button">⬇️ Mes (Excel)</button>
+            <button class="btn primary small" data-dl="pagos-mes-pdf" type="button">⬇️ Mes (PDF)</button>
+            <button class="btn ghost small" data-dl="pagos-anio-excel" type="button">⬇️ Año (Excel)</button>
+            <button class="btn ghost small" data-dl="pagos-anio-pdf" type="button">⬇️ Año (PDF)</button>
+          </div>
+          <div class="table-wrap"><table id="payTable" class="plain"><thead><tr>
+            <th>Fecha</th><th>Cliente</th><th>Concepto</th><th>Sesiones</th><th>Método</th><th>Importe</th><th>Pagado hasta</th>
+          </tr></thead><tbody></tbody></table></div>
+          <p class="muted small">Si un pago tiene mal el método, cámbialo aquí. El día 1 de cada mes te llega por correo el resumen del mes anterior con el Excel adjunto.</p>
+        </div>
+
+        <div id="g-exps" class="hidden">
+          <form id="expForm" class="card form">
+            <h3>Añadir gasto</h3>
+            <div class="row3">
+              <label>Fecha<input type="date" name="spent_on" required></label>
+              <label>Importe € (con IVA)<input type="number" step="0.01" min="0.01" name="amount" required></label>
+              <label>Método<select name="method" required><option value="">Elige…</option><option>efectivo</option><option>tarjeta</option><option>transferencia</option><option>domiciliación</option><option>bizum</option></select></label>
+            </div>
+            <div class="row3">
+              <label>Concepto<input name="concept" required maxlength="120" placeholder="Ej. Alquiler de enero"></label>
+              <label>Categoría<select name="category"><option>Alquiler</option><option>Suministros</option><option>Personal</option><option>Material</option><option>Mantenimiento</option><option>Impuestos y gestoría</option><option>Publicidad</option><option selected>Otros</option></select></label>
+              <label>Proveedor o nº de factura<input name="supplier" maxlength="120" placeholder="Opcional"></label>
+            </div>
+            <button class="btn primary">Añadir gasto</button>
+          </form>
+          <div class="row-btns wrap">
+            <button class="btn primary small" data-dl="gastos-mes-excel" type="button">⬇️ Mes (Excel)</button>
+            <button class="btn primary small" data-dl="gastos-mes-pdf" type="button">⬇️ Mes (PDF)</button>
+            <button class="btn ghost small" data-dl="gastos-anio-excel" type="button">⬇️ Año (Excel)</button>
+            <button class="btn ghost small" data-dl="gastos-anio-pdf" type="button">⬇️ Año (PDF)</button>
+          </div>
+          <div class="table-wrap"><table id="expTable" class="plain"><thead><tr>
+            <th>Fecha</th><th>Concepto</th><th>Categoría</th><th>Proveedor / factura</th><th>Método</th><th>Importe</th><th></th>
+          </tr></thead><tbody></tbody></table></div>
+        </div>
+
+        <div id="g-inv" class="hidden">
+          <details id="fiscalBox" class="card">
+            <summary>🧾 Mis datos fiscales y textos de la factura</summary>
+            <form id="fiscalForm" class="form">
+              <div class="row2">
+                <label>Nombre o razón social<input name="name" required maxlength="120"></label>
+                <label>NIF / CIF<input name="nif" required maxlength="20"></label>
+              </div>
+              <label>Dirección<input name="address" required maxlength="160"></label>
+              <div class="row3">
+                <label>Código postal<input name="zip" required maxlength="10" inputmode="numeric"></label>
+                <label>Ciudad<input name="city" required maxlength="80"></label>
+                <label>Provincia<input name="province" maxlength="80"></label>
+              </div>
+              <div class="row2">
+                <label>Teléfono<input name="phone" maxlength="30"></label>
+                <label>Correo<input type="email" name="email" maxlength="120"></label>
+              </div>
+              <label>Cliente que sale en la factura<input name="customer" required maxlength="160"></label>
+              <label>Concepto<input name="concept" required maxlength="200"></label>
+              <div class="row2">
+                <label>IVA %<input type="number" name="vat_rate" step="0.01" min="0" max="99" required></label>
+                <label>Serie (letras de la numeración)<input name="series" required maxlength="10" pattern="[A-Za-z0-9]+"></label>
+              </div>
+              <label>Nota al pie<textarea name="note" rows="2" maxlength="500" placeholder="Opcional"></textarea></label>
+              <button class="btn primary">Guardar datos</button>
+            </form>
+          </details>
+
+          <form id="invForm" class="card form">
+            <h3>Nueva factura global (solo efectivo)</h3>
+            <div class="chips">
+              <button class="chip" data-period="prev" type="button">Mes pasado</button><button class="chip" data-period="month" type="button">Este mes</button>
+              <button class="chip" data-period="prevq" type="button">Trimestre pasado</button><button class="chip" data-period="quarter" type="button">Este trimestre</button>
+            </div>
+            <div class="row3">
+              <label>Ventas desde<input type="date" name="from" required></label>
+              <label>Hasta<input type="date" name="to" required></label>
+              <label>Fecha de la factura<input type="date" name="issued" required></label>
+            </div>
+            <div class="stats" id="invTotals"></div>
+            <div id="invNotes"></div>
+            <details id="cashBox"><summary>Ver los pagos (<span id="cashCount">0</span>)</summary>
+              <div class="table-wrap"><table id="cashTable" class="plain"><thead><tr><th>Fecha</th><th>Cliente</th><th>Método</th><th>Importe</th></tr></thead><tbody></tbody></table></div>
+            </details>
+            <button class="btn primary" id="invBtn">Generar factura global</button>
+          </form>
+          <h3>Facturas generadas</h3>
+          <div id="invList" class="list"></div>
+          <p class="muted small">Un pago facturado no se repite en otra factura ni se puede cambiar. Si te equivocas, borra la última y genérala otra vez.</p>
+        </div>
       </div>
 
       <!-- Avisos -->
@@ -210,7 +299,7 @@
         <div class="card pay-filters">
           <label>Quién<select id="watchWho"></select></label>
           <label>Operación<select id="watchKind">
-            <option value="">Todas</option><option value="acceso">Inicios de sesión</option><option value="pagos">Pagos</option>
+            <option value="">Todas</option><option value="acceso">Inicios de sesión</option><option value="pagos">Pagos</option><option value="gastos">Gastos y facturas</option>
             <option value="sesiones">Sesiones y entradas</option><option value="clases">Clases</option><option value="clientes">Clientes</option>
             <option value="avisos">Avisos</option><option value="puestos">Puestos</option><option value="ajustes">Contenido y puerta</option></select></label>
           <label>Día<input type="date" id="watchDay"></label>
@@ -265,7 +354,7 @@
             <label>Pagado hasta (próximo pago)<input type="date" name="until" required></label>
           </div>
           <label>Método de pago
-            <select name="method"><option>efectivo</option><option>tarjeta</option><option>bizum</option><option>transferencia</option></select></label>
+            <select name="method" required><option value="">Elige…</option><option>efectivo</option><option>tarjeta</option><option>bizum</option><option>transferencia</option></select></label>
           <label class="check"><input type="checkbox" name="withSessions" checked> Añadir sesiones con este pago</label>
           <div class="row2" id="paySessionsRow">
             <label>Nº de sesiones<input type="number" name="sessions" value="8" min="1"></label>

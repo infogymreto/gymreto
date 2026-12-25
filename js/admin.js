@@ -1,5 +1,6 @@
 import { sb, $, esc, nl2br, fmtDate, fmtTime, fmtDateTime, MONTHS, toast, renderMonth, drawQR, testBases, watchUpdates } from './common.js?v=32';
 import { loadStaff, loadWatch, loginOf, STAFF_DOMAIN } from './puestos.js?v=32';
+import { initGestion, loadGestion, errText } from './gestion.js?v=32';
 
 let users = [];
 let current = null;
@@ -67,25 +68,26 @@ async function askPin() {
       const hex = [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
       if (hex !== PIN_HASH) { $('#pinErr').textContent = 'Código incorrecto'; inp.value = ''; inp.focus(); return; }
       moneyOpen = true; dlg.close(); resolve(true);
-      // Se vuelve a cerrar sola a los 10 minutos
-      clearTimeout(moneyTimer); moneyTimer = setTimeout(lockMoney, 10 * 60000);
+      // Se vuelve a cerrar sola a los 10 minutos sin usarla
+      armLock();
     };
     $('#pinCancel').onclick = () => { dlg.close(); resolve(false); };
     dlg.oncancel = () => resolve(false);
   });
 }
+function armLock() { clearTimeout(moneyTimer); moneyTimer = setTimeout(lockMoney, 10 * 60000); }
 function lockMoney() {
   moneyOpen = false;
-  if (!$('#tab-payments').classList.contains('hidden')) document.querySelector('[data-tab=users]').click();
+  if (!$('#tab-gestion').classList.contains('hidden')) document.querySelector('[data-tab=users]').click();
   else drawStats();
 }
 const money = v => moneyOpen ? euro(v) : '<span class="safe">🔐 ••••</span>';
 
 document.querySelectorAll('[data-tab]').forEach(b => b.onclick = async () => {
-  if (b.dataset.tab === 'payments' && !(await askPin())) return;
+  if (b.dataset.tab === 'gestion' && !(await askPin())) return;
   document.querySelectorAll('[data-tab]').forEach(x => x.classList.toggle('active', x === b));
   document.querySelectorAll('.tab').forEach(t => t.classList.toggle('hidden', t.id !== 'tab-' + b.dataset.tab));
-  ({ users: loadUsers, classes: loadMonth, payments: loadPayments, notices: loadNotices, content: loadContent, door: loadDoor, staff: loadStaff, watch: loadWatch })[b.dataset.tab]();
+  ({ users: loadUsers, classes: loadMonth, gestion: loadGestion, notices: loadNotices, content: loadContent, door: loadDoor, staff: loadStaff, watch: loadWatch })[b.dataset.tab]();
 });
 
 // ---------- Usuarios ----------
@@ -223,6 +225,7 @@ async function openUser(id) {
   // Formularios con valores por defecto
   const pf = $('#payForm'), base = current.next_payment || todayStr();
   pf.amount.value = current.fee || '';
+  pf.method.value = ''; // hay que elegirlo cada vez: de él depende la factura de efectivo
   pf.paid_on.value = todayStr();
   pf.until.value = addMonths(base, 1);
   pf.from.value = current.next_payment && current.next_payment > todayStr() ? current.next_payment : todayStr();
@@ -282,7 +285,8 @@ async function loadUserDetail() {
       <button class="btn small danger" data-delpay="${p.id}">Borrar</button></div>`).join('') || '<p class="muted">Sin pagos registrados.</p>';
   $('#uPayments').querySelectorAll('[data-delpay]').forEach(b => b.onclick = async () => {
     if (b.dataset.confirm !== '1') { b.dataset.confirm = '1'; b.textContent = '¿Seguro?'; return; }
-    await sb.from('payments').delete().eq('id', +b.dataset.delpay);
+    const { error } = await sb.from('payments').delete().eq('id', +b.dataset.delpay);
+    if (error) toast(errText(error), false);
     loadUserDetail();
   });
   $('#uCount').textContent = ent?.length || 0;
@@ -781,61 +785,10 @@ $('#testConn').onclick = async () => {
     <span class="tag ${r.ok ? 'green' : 'red'}">${r.ok ? `OK · ${r.ms} ms` : 'Falla' + (r.status ? ` (${r.status})` : '')}</span></div>`).join('');
 };
 
-// ---------- Historial de pagos ----------
-let payRows = [];
-// Si el cliente ya no existe, se usan el nombre y el teléfono guardados en el pago
-const payName = p => p.profiles ? `${p.profiles.first_name} ${p.profiles.last_name}` : p.client_name;
-const payPhone = p => p.profiles ? p.profiles.phone : p.client_phone;
-const monthRange = ym => { const [y, m] = ym.split('-').map(Number); return [`${y}-${String(m).padStart(2, '0')}-01`, m === 12 ? `${y + 1}-01-01` : `${y}-${String(m + 1).padStart(2, '0')}-01`]; };
-async function fetchPayments(from, to) {
-  const { data, error } = await sb.from('payments').select('*, profiles(first_name,last_name,phone)')
-    .gte('paid_on', from).lt('paid_on', to).order('paid_on', { ascending: false }).limit(5000);
-  if (error) { toast(error.message, false); return []; }
-  return data || [];
-}
-async function loadPayments() {
-  if (!$('#payMonth').value) $('#payMonth').value = todayStr().slice(0, 7);
-  const [from, to] = monthRange($('#payMonth').value);
-  payRows = await fetchPayments(from, to);
-  drawPayments();
-}
-$('#payMonth').onchange = loadPayments;
-$('#payMethod').onchange = drawPayments;
-$('#paySearch').oninput = drawPayments;
-function filteredPays() {
-  const q = $('#paySearch').value.toLowerCase().trim(), m = $('#payMethod').value;
-  return payRows.filter(p => (!m || p.method === m) &&
-    (!q || `${payName(p)} ${payPhone(p)}`.toLowerCase().includes(q)));
-}
-function drawPayments() {
-  const list = filteredPays();
-  const total = list.reduce((a, p) => a + Number(p.amount), 0);
-  const by = {}; list.forEach(p => by[p.method] = (by[p.method] || 0) + Number(p.amount));
-  $('#payStats').innerHTML = `<div class="card stat"><strong>${euro(total)}</strong><span>Total</span></div>
-    <div class="card stat"><strong>${list.length}</strong><span>Pagos</span></div>` +
-    Object.entries(by).map(([k, v]) => `<div class="card stat"><strong>${euro(v)}</strong><span>${esc(k)}</span></div>`).join('');
-  $('#payTable tbody').innerHTML = list.map(p => `<tr>
-    <td>${fd(p.paid_on)}</td><td><b>${esc(payName(p))}</b>${p.profiles ? '' : ' <span class="tag">borrado</span>'}</td>
-    <td class="small">${esc(p.concept || '—')}</td><td>${p.sessions || '—'}</td><td class="small">${esc(p.method)}</td>
-    <td><b>${euro(p.amount)}</b></td><td class="small">${fd(p.period_to)}</td></tr>`).join('')
-    || '<tr><td colspan="7" class="muted">No hay pagos este mes.</td></tr>';
-}
-function downloadCsv(rows, name) {
-  const num = n => Number(n).toFixed(2).replace('.', ',');
-  const cell = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
-  const lines = [['Fecha', 'Cliente', 'Teléfono', 'Concepto', 'Sesiones', 'Método', 'Importe', 'Pagado hasta'].map(cell).join(';')];
-  for (const p of [...rows].sort((a, b) => a.paid_on.localeCompare(b.paid_on)))
-    lines.push([fd(p.paid_on), payName(p) + (p.profiles ? '' : ' (borrado)'), payPhone(p), p.concept, p.sessions, p.method, num(p.amount), p.period_to ? fd(p.period_to) : ''].map(cell).join(';'));
-  lines.push(['', '', '', '', '', 'Total', num(rows.reduce((a, p) => a + Number(p.amount), 0)), ''].map(cell).join(';'));
-  const blob = new Blob(['﻿' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
-  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
-}
-$('#dlMonth').onclick = () => downloadCsv(filteredPays(), `pagos-${$('#payMonth').value}.csv`);
-$('#dlYear').onclick = async () => {
-  const y = ($('#payMonth').value || todayStr()).slice(0, 4);
-  downloadCsv(await fetchPayments(`${y}-01-01`, `${+y + 1}-01-01`), `pagos-${y}.csv`);
-};
+// ---------- Gestión (pagos, gastos y factura global: js/gestion.js) ----------
+initGestion(askPin);
+// Mientras se está usando, no se cierra
+for (const ev of ['input', 'click']) $('#tab-gestion').addEventListener(ev, () => { if (moneyOpen) armLock(); });
 
 $('#lockMoney').onclick = lockMoney;
 watchUpdates(() => !document.querySelector('dialog[open]') && !document.activeElement?.matches('input,textarea,select'));

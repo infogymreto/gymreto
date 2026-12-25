@@ -338,3 +338,9 @@ body.puesto .only-boss, body.puesto #uPacks .row-btns, body.puesto #noticeList [
 .op-del { color: #f87171; }
 .nowrap { white-space: nowrap; }
 #watchTable tbody tr { cursor: default; }
+
+/* ===== Gestión: pagos, gastos y factura global ===== */
+table.plain tbody tr { cursor: default; }
+.mini-select { width: auto; min-width: 118px; padding: 6px 8px; font-size: .85rem; }
+#g-inv details > summary { cursor: pointer; }
+#expForm h3, #invForm h3 { margin-top: 0; }
