@@ -338,3 +338,15 @@ body.puesto .only-boss, body.puesto #uPacks .row-btns, body.puesto #noticeList [
 .op-del { color: #f87171; }
 .nowrap { white-space: nowrap; }
 #watchTable tbody tr { cursor: default; }
+
+/* ===== PAR-Q ===== */
+/* Tira fina arriba del contenido: no flota ni tapa nada */
+.parq-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 4px 0 0; padding: 7px 12px;
+  font-size: .85rem; color: var(--muted); border: 1px solid var(--line); border-radius: 10px; }
+.parq-q { border: 0; border-bottom: 1px solid var(--line); margin: 0; padding: 0 0 14px; min-width: 0; }
+.parq-q + .parq-q { margin-top: 14px; }
+.parq-q legend { padding: 0 0 8px; }
+#parqDlg label.check { align-items: flex-start; }
+#parqDlg label.check input { margin-top: 4px; flex: none; }
+#parqDlg .close { position: sticky; float: right; z-index: 2; background: var(--bg); border-radius: 50%; padding: 6px 10px; margin: -8px -8px 0 0; }
+.small-seg input:focus-visible + span { outline: 2px solid var(--accent2); }

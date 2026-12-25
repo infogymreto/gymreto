@@ -1357,3 +1357,50 @@ grant execute on function public.update_member(uuid, text, numeric, text), publi
   public.staff_create(text, text, text), public.staff_set_password(uuid, text), public.staff_set_active(uuid, boolean),
   public.staff_delete(uuid), public.staff_list(), public.panel_me(), public.panel_logout() to authenticated;
 grant execute on function public.is_staff(), public.can_manage() to anon, authenticated;
+
+-- =====================================================================
+-- PAR-Q: cuestionario de salud antes de entrenar
+-- =====================================================================
+-- Son datos de salud: solo los ven el propio cliente y el jefe (los puestos no).
+-- Cada envío es una fila nueva; vale el último, durante 12 meses. Se borran con la cuenta del cliente.
+create table if not exists public.parq (
+  id         bigint generated always as identity primary key,
+  user_id    uuid not null references public.profiles(id) on delete cascade,
+  answers    jsonb not null,                -- {"q1": true, … "q7": false}; true = sí
+  any_yes    boolean not null,
+  detail     text not null default '',
+  signed_by  text not null,                 -- nombre de quien firma
+  guardian   text not null default '',      -- madre, padre o tutor si es menor
+  consent    boolean not null check (consent),
+  created_at timestamptz not null default now()
+);
+create index if not exists parq_user on public.parq (user_id, created_at desc);
+alter table public.parq enable row level security;
+do $$ begin
+  if not exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'parq' and policyname = 'parq propio o jefe') then
+    create policy "parq propio o jefe" on public.parq for select to authenticated
+      using (user_id = (select auth.uid()) or (select public.is_admin()));
+  end if;
+end $$;
+-- Desde la app solo se puede leer; se guarda con submit_parq y nadie cambia lo que firmó el cliente
+revoke all on public.parq from anon, authenticated;
+grant select on public.parq to authenticated;
+
+create or replace function public.submit_parq(p_answers jsonb, p_detail text, p_signed_by text, p_guardian text, p_consent boolean)
+returns json language plpgsql security definer set search_path = public as $$
+declare v_answers jsonb := '{}'; v_yes boolean := false; k text;
+begin
+  if not exists (select 1 from profiles where id = auth.uid()) then raise exception 'no_autorizado'; end if;
+  if p_consent is not true then raise exception 'falta_consentimiento'; end if;
+  if trim(coalesce(p_signed_by, '')) = '' then raise exception 'falta_firma'; end if;
+  foreach k in array array['q1','q2','q3','q4','q5','q6','q7'] loop
+    if jsonb_typeof(p_answers->k) is distinct from 'boolean' then raise exception 'faltan_respuestas'; end if;
+    v_answers := v_answers || jsonb_build_object(k, p_answers->k);
+    v_yes := v_yes or (p_answers->>k)::boolean;
+  end loop;
+  insert into parq (user_id, answers, any_yes, detail, signed_by, guardian, consent)
+  values (auth.uid(), v_answers, v_yes, left(trim(coalesce(p_detail, '')), 1000), left(trim(p_signed_by), 120), left(trim(coalesce(p_guardian, '')), 120), true);
+  return json_build_object('ok', true, 'any_yes', v_yes);
+end $$;
+revoke all on function public.submit_parq(jsonb, text, text, text, boolean) from public, anon;
+grant execute on function public.submit_parq(jsonb, text, text, text, boolean) to authenticated;
