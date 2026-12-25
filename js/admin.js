@@ -1,6 +1,7 @@
-import { sb, $, esc, nl2br, fmtDate, fmtTime, fmtDateTime, MONTHS, toast, renderMonth, drawQR, testBases, watchUpdates } from './common.js?v=32';
-import { loadStaff, loadWatch, loginOf, STAFF_DOMAIN } from './puestos.js?v=32';
-import { initGestion, loadGestion, errText } from './gestion.js?v=32';
+import { sb, $, esc, nl2br, fmtDate, fmtTime, fmtDateTime, MONTHS, toast, renderMonth, drawQR, testBases, watchUpdates } from './common.js?v=34';
+import { loadStaff, loadWatch, loginOf, STAFF_DOMAIN } from './puestos.js?v=34';
+import { showParq } from './parq.js?v=34';
+import { initGestion, loadGestion, errText } from './gestion.js?v=34';
 
 let users = [];
 let current = null;
@@ -238,6 +239,7 @@ async function openUser(id) {
   renderUserHead();
   $('#userDlg').showModal();
   loadUserDetail();
+  if (isBoss) showParq(id, () => current.id === id);
 }
 
 function renderUserHead() {

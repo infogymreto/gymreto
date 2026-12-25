@@ -1,6 +1,6 @@
 // Puestos (personal con login propio) y Vigilancia: solo los usa el jefe.
 // Los permisos y el registro están en la base de datos (supabase/schema.sql); aquí solo se muestran.
-import { sb, $, esc, fmtDateTime, toast } from './common.js?v=32';
+import { sb, $, esc, fmtDateTime, toast } from './common.js?v=34';
 
 export const STAFF_DOMAIN = '@puesto.invalid';
 // "Marín López" -> "marin.lopez": el usuario con el que entra el puesto

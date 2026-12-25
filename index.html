@@ -12,7 +12,7 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
   <meta name="apple-mobile-web-app-title" content="GymReto">
-  <link rel="stylesheet" href="css/style.css?v=32">
+  <link rel="stylesheet" href="css/style.css?v=34">
 </head>
 <body>
   <!-- Acceso / registro -->
@@ -65,6 +65,7 @@
     </header>
 
     <main>
+      <div id="parqBar" class="parq-bar hidden"><span>📝 <span id="parqBarText"></span></span><button id="parqOpen" class="link small" type="button">Rellenar</button></div>
       <div id="tab-home" class="tab">
         <div id="offlineBar" class="offline-bar hidden">📶 Sin conexión. Tu QR funciona igual; los datos se actualizarán cuando vuelva internet.</div>
         <p class="hello">Hola, <span id="userName"></span></p>
@@ -87,6 +88,7 @@
         <h3>Avisos</h3>
         <div id="notices" class="list"></div>
 
+        <button id="parqMine" class="link small del-account hidden" type="button">Mi cuestionario de salud (PAR-Q)</button>
         <button id="delAccount" class="link small del-account" type="button">Borrar mi cuenta</button>
       </div>
 
@@ -138,6 +140,36 @@
     </nav>
   </section>
 
+  <!-- PAR-Q: cuestionario de salud -->
+  <dialog id="parqDlg">
+    <div class="dlg-body">
+      <button class="close" id="parqClose" type="button" aria-label="Cerrar">✕</button>
+      <div id="parqStep">
+        <h2>Cuestionario de salud (PAR-Q)</h2>
+        <p class="muted small">Son 7 preguntas antes de entrenar. Responde con sinceridad. Solo lo veréis tú y el responsable del gimnasio.</p>
+        <p class="small" id="parqLast"></p>
+        <form id="parqForm" class="form">
+          <div id="parqQs"></div>
+          <div id="parqYes" class="form hidden">
+            <p class="alert-item amber">Has marcado «Sí». Consulta a tu médico antes de entrenar.</p>
+            <label>Cuéntanos más (opcional)<textarea name="detail" rows="3" maxlength="1000"></textarea></label>
+          </div>
+          <label>Nombre y apellidos de quien firma<input name="signed" required maxlength="120" autocomplete="name"></label>
+          <label>Si eres menor de edad, nombre de tu madre, padre o tutor<input name="guardian" maxlength="120" autocomplete="off"></label>
+          <label class="check"><input type="checkbox" name="consent" required><span>He respondido la verdad y acepto que GymReto guarde estos datos de salud para que pueda entrenar con seguridad.</span></label>
+          <button class="btn primary" type="submit">Guardar</button>
+        </form>
+      </div>
+      <div id="parqDone" class="done hidden">
+        <div class="done-icon">✅</div>
+        <h2>Cuestionario guardado</h2>
+        <p id="parqDoneText"></p>
+        <p class="muted small">Vale 12 meses. Puedes verlo o cambiarlo abajo del todo en Home.</p>
+        <button id="parqOk" class="btn primary" type="button">Entendido</button>
+      </div>
+    </div>
+  </dialog>
+
   <!-- Borrar mi cuenta -->
   <dialog id="delDlg">
     <form id="delForm" class="dlg-body form">
@@ -177,8 +209,8 @@
     function showErr(m) { var d = document.getElementById('jsErr') || document.body.appendChild(Object.assign(document.createElement('div'), { id: 'jsErr' }));
       d.textContent = 'Error: ' + m; }
   </script>
-  <div class="ver">v32</div>
+  <div class="ver">v34</div>
   <script src="vendor/supabase.js"></script>
-  <script type="module" src="js/app.js?v=32"></script>
+  <script type="module" src="js/app.js?v=34"></script>
 </body>
 </html>
