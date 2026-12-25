@@ -12,7 +12,7 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
   <meta name="apple-mobile-web-app-title" content="GymReto">
-  <link rel="stylesheet" href="css/style.css?v=28">
+  <link rel="stylesheet" href="css/style.css?v=29">
 </head>
 <body>
   <!-- Acceso / registro -->
@@ -83,7 +83,10 @@
         <h3>Mis próximas clases</h3>
         <div id="myClasses" class="list"></div>
 
-        <h3>Avisos</h3>
+        <div class="head-row">
+          <h3>Avisos</h3>
+          <button id="hideAll" class="link small hidden" type="button">Quitar todos</button>
+        </div>
         <div id="notices" class="list"></div>
       </div>
 
@@ -161,8 +164,8 @@
     function showErr(m) { var d = document.getElementById('jsErr') || document.body.appendChild(Object.assign(document.createElement('div'), { id: 'jsErr' }));
       d.textContent = 'Error: ' + m; }
   </script>
-  <div class="ver">v28</div>
+  <div class="ver">v29</div>
   <script src="vendor/supabase.js"></script>
-  <script type="module" src="js/app.js?v=28"></script>
+  <script type="module" src="js/app.js?v=29"></script>
 </body>
 </html>
