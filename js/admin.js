@@ -1,4 +1,4 @@
-import { sb, $, esc, nl2br, fmtDate, fmtTime, fmtDateTime, MONTHS, toast, renderMonth, drawQR, testBases, watchUpdates } from './common.js?v=28';
+import { sb, $, esc, nl2br, fmtDate, fmtTime, fmtDateTime, MONTHS, toast, renderMonth, drawQR, testBases, watchUpdates } from './common.js?v=29';
 
 let users = [];
 let current = null;
@@ -571,8 +571,53 @@ async function loadNotices() {
     <span class="muted small">${fmtDateTime(n.created_at)} · ${n.user_id ? 'Para ' + esc(name(n.user_id)) : 'Para todos'}</span>
     <button class="btn small danger" data-del="${n.id}">Borrar</button></div>`).join('') || '<p class="muted">Ninguno.</p>';
   $('#noticeList').querySelectorAll('[data-del]').forEach(b => b.onclick = async () => {
-    await sb.from('notifications').delete().eq('id', +b.dataset.del); loadNotices();
+    b.disabled = true;
+    const { error } = await sb.from('notifications').delete().eq('id', +b.dataset.del);
+    if (error) { b.disabled = false; return toast(error.message, false); }
+    toast('Aviso borrado'); loadNotices(); checkOldNotices();
   });
+  const all = $('#delAllNotices'), newest = data?.[0]?.created_at;
+  all.classList.toggle('hidden', !newest);
+  all.disabled = false; all.dataset.confirm = ''; all.textContent = '🗑 Borrar todos';
+  all.onclick = async () => {
+    if (all.dataset.confirm !== '1') { all.dataset.confirm = '1'; all.textContent = '¿Seguro? Se borran todos'; return; }
+    all.disabled = true;
+    // Solo hasta el más nuevo que se ve en pantalla: uno que llegue justo ahora no se pierde
+    const { error } = await sb.from('notifications').delete().lte('created_at', newest);
+    if (error) { all.disabled = false; return toast(error.message, false); }
+    toast('Avisos borrados'); loadNotices(); checkOldNotices();
+  };
+}
+
+// Cada 24 h se propone borrar los avisos con más de un día. No se borra nada hasta que el jefe confirma.
+const DAY = 864e5;
+let cleanCutoff = null;
+async function checkOldNotices() {
+  if (+localStorage.getItem('gr_clean_snooze') > Date.now()) return $('#cleanBar').classList.add('hidden');
+  const cutoff = new Date(Date.now() - DAY).toISOString();
+  const { count, error } = await sb.from('notifications').select('id', { count: 'exact', head: true }).lt('created_at', cutoff);
+  if (error) return;
+  cleanCutoff = cutoff;
+  $('#cleanText').textContent = count === 1 ? '🧹 Hay 1 aviso de hace más de 24 h. ¿Lo borro?' : `🧹 Hay ${count} avisos de hace más de 24 h. ¿Los borro?`;
+  $('#cleanBar').classList.toggle('hidden', !count);
+}
+$('#cleanNo').onclick = () => {
+  localStorage.setItem('gr_clean_snooze', Date.now() + DAY);
+  $('#cleanBar').classList.add('hidden');
+  toast('No se borra nada. Te lo pregunto mañana');
+};
+$('#cleanYes').onclick = async () => {
+  const b = $('#cleanYes'); b.disabled = true;
+  const { error } = await sb.from('notifications').delete().lt('created_at', cleanCutoff);
+  b.disabled = false;
+  if (error) return toast(error.message, false);
+  $('#cleanBar').classList.add('hidden');
+  toast('Avisos antiguos borrados');
+  if (!$('#tab-notices').classList.contains('hidden')) loadNotices();
+};
+if (prof?.is_admin) {
+  checkOldNotices();
+  setInterval(() => { if (!document.hidden) checkOldNotices(); }, 5 * 60000);
 }
 
 $('#noticeForm').onsubmit = async e => {

@@ -7,7 +7,7 @@
   <title>GymReto · Panel del jefe</title>
   <link rel="icon" href="favicon.png">
   <link rel="apple-touch-icon" href="apple-touch-icon.png">
-  <link rel="stylesheet" href="css/style.css?v=28">
+  <link rel="stylesheet" href="css/style.css?v=29">
 </head>
 <body class="admin">
   <div id="denied" class="screen hidden">
@@ -122,7 +122,10 @@
           <label>Imagen (opcional)<input type="file" name="image" accept="image/*"></label>
           <button class="btn primary">Enviar</button>
         </form>
-        <h3>Avisos enviados</h3>
+        <div class="head-row">
+          <h3>Avisos enviados</h3>
+          <button id="delAllNotices" class="btn small danger hidden" type="button">🗑 Borrar todos</button>
+        </div>
         <div id="noticeList" class="list"></div>
       </div>
 
@@ -168,6 +171,15 @@
       </div>
     </main>
   </section>
+
+  <!-- Propuesta de limpieza de avisos (cada 24 h, solo la ve el jefe) -->
+  <div id="cleanBar" class="clean-bar hidden" role="status">
+    <span id="cleanText"></span>
+    <div class="row-btns">
+      <button id="cleanNo" class="btn small ghost" type="button">Ahora no</button>
+      <button id="cleanYes" class="btn small primary" type="button">Borrar</button>
+    </div>
+  </div>
 
   <!-- Ficha de cliente -->
   <dialog id="pinDlg" class="pin-dlg">
@@ -267,8 +279,8 @@
     function showErr(m) { var d = document.getElementById('jsErr') || document.body.appendChild(Object.assign(document.createElement('div'), { id: 'jsErr' }));
       d.textContent = 'Error: ' + m; }
   </script>
-  <div class="ver">v28</div>
+  <div class="ver">v29</div>
   <script src="vendor/supabase.js"></script>
-  <script type="module" src="js/admin.js?v=28"></script>
+  <script type="module" src="js/admin.js?v=29"></script>
 </body>
 </html>
