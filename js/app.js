@@ -1,4 +1,4 @@
-import { sb, $, esc, nl2br, fmtDate, fmtTime, fmtDateTime, MONTHS, REASONS, toast, drawQR, qrSig, connection, watchUpdates } from './common.js?v=29';
+import { sb, $, esc, nl2br, fmtDate, fmtTime, fmtDateTime, MONTHS, REASONS, toast, drawQR, qrSig, connection, watchUpdates } from './common.js?v=30';
 
 let me = null;          // perfil
 let calY, calM, selDay; // calendario
@@ -232,21 +232,13 @@ function showTab(name) {
 }
 
 // ---------------- Home ----------------
-let canHide = false; // ¿está instalada la tabla notification_hides?
-async function loadNotes() {
-  const list = cols => sb.from('notifications').select(cols).order('created_at', { ascending: false }).limit(20);
-  // Sin los que este cliente ha quitado de su lista
-  const res = await list('*, notification_hides()').is('notification_hides', null);
-  canHide = !res.error;
-  return res.error ? list('*') : res;
-}
 async function loadHome() {
   refreshMe();
   const now = new Date();
   const to = new Date(now.getTime() + 60 * 864e5);
   const [{ data: cls }, { data: notes }] = await Promise.all([
     sb.rpc('get_classes', { p_from: now.toISOString(), p_to: to.toISOString() }),
-    loadNotes(),
+    sb.from('notifications').select('*').order('created_at', { ascending: false }).limit(20),
   ]);
   const mine = (cls || []).filter(c => c.mine).slice(0, 5);
   $('#myClasses').innerHTML = mine.length
@@ -255,21 +247,9 @@ async function loadHome() {
   $('#myClasses [data-go]')?.addEventListener('click', e => { e.preventDefault(); showTab('clases'); });
   $('#notices').innerHTML = (notes || []).length
     ? notes.map(n => `<div class="card notice">
-        ${canHide ? `<button class="notice-x" data-hide="${n.id}" aria-label="Quitar aviso" title="Quitar aviso">✕</button>` : ''}
         ${n.image_url ? `<img src="${esc(n.image_url)}" alt="">` : ''}
         <b>${esc(n.title)}</b><p>${nl2br(n.body)}</p><span class="muted small">${fmtDate(n.created_at)}</span></div>`).join('')
     : '<p class="muted">Sin avisos por ahora.</p>';
-  $('#notices').querySelectorAll('[data-hide]').forEach(b => b.onclick = () => hideNotices([+b.dataset.hide]));
-  $('#hideAll').classList.toggle('hidden', !canHide || (notes || []).length < 2);
-  $('#hideAll').onclick = () => hideNotices(notes.map(n => n.id));
-}
-
-// Quita avisos de la lista de este cliente (los demás y el jefe los siguen viendo)
-async function hideNotices(ids) {
-  const { error } = await sb.from('notification_hides')
-    .upsert(ids.map(notification_id => ({ notification_id, user_id: me.id })), { ignoreDuplicates: true });
-  if (error) return toast('No se pudo quitar el aviso. Inténtalo de nuevo', false);
-  loadHome();
 }
 
 $('#enterBtn').onclick = async () => {

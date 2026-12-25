@@ -811,20 +811,3 @@ begin
 exception when others then
   raise notice 'No se pudo programar el resumen mensual: %', sqlerrm;
 end $$;
-
--- =====================================================================
--- Avisos que cada cliente ha quitado de su lista (no se borran para los demás)
--- =====================================================================
-create table if not exists public.notification_hides (
-  notification_id bigint not null references public.notifications on delete cascade,
-  user_id         uuid   not null default auth.uid() references public.profiles on delete cascade,
-  created_at      timestamptz not null default now(),
-  primary key (notification_id, user_id)
-);
-create index if not exists notification_hides_user on public.notification_hides (user_id);
-alter table public.notification_hides enable row level security;
-drop policy if exists "mis avisos quitados" on public.notification_hides;
-create policy "mis avisos quitados" on public.notification_hides
-  for all to authenticated using (user_id = (select auth.uid())) with check (user_id = (select auth.uid()));
-revoke all on public.notification_hides from anon;
-grant select, insert, update, delete on public.notification_hides to authenticated;
