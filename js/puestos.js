@@ -1,6 +1,6 @@
 // Puestos (personal con login propio) y Vigilancia: solo los usa el jefe.
 // Los permisos y el registro están en la base de datos (supabase/schema.sql); aquí solo se muestran.
-import { sb, $, esc, fmtDateTime, toast } from './common.js?v=34';
+import { sb, $, esc, fmtDateTime, toast } from './common.js?v=35';
 
 export const STAFF_DOMAIN = '@puesto.invalid';
 // "Marín López" -> "marin.lopez": el usuario con el que entra el puesto
@@ -9,7 +9,6 @@ export const loginOf = name => name.normalize('NFD').replace(/[\u0300-\u036f]/g,
 
 const ERRORS = {
   contrasena_corta: 'La contraseña tiene que tener entre 8 y 72 caracteres',
-  ya_existe: 'Ya hay un puesto con ese nombre',
   nombre_no_valido: 'Escribe un nombre válido',
   no_existe: 'Ese puesto ya no existe',
 };
@@ -29,14 +28,14 @@ export async function loadStaff() {
   $('#staffList').innerHTML = staff.filter(s => !s.deleted).map(s => `<div class="card staff" data-id="${s.id}">
     <div class="class-item">
       <div><b>${esc(s.name)}</b> <span class="tag ${s.active ? 'green' : 'red'}">${s.active ? 'Con acceso' : 'Bloqueado'}</span>
-        <div class="small muted">Usuario: ${esc(s.login)}</div>
+        <div class="small muted">Entra con: ${esc(s.login)}</div>
         <div class="small muted">Último inicio de sesión: ${when(s.last_login)}</div></div>
     </div>
     <div class="row-btns wrap">
       <button class="btn small ghost" data-act="watch">👁 Ver actividad</button>
-      <button class="btn small ghost" data-act="pass">Cambiar contraseña</button>
+      ${s.login.includes('@') ? '' : '<button class="btn small ghost" data-act="pass">Cambiar contraseña</button>'}
       <button class="btn small ghost" data-act="block">${s.active ? 'Bloquear' : 'Desbloquear'}</button>
-      <button class="btn small danger" data-act="del">Eliminar</button>
+      <button class="btn small danger" data-act="del">Quitar puesto</button>
     </div>
     <form class="inline hidden"><input name="pass" minlength="8" maxlength="72" required autocomplete="off" placeholder="Contraseña nueva (mínimo 8)">
       <button class="btn small primary">Guardar</button></form>
@@ -56,7 +55,7 @@ export async function loadStaff() {
       if (b.dataset.act === 'pass') { form.classList.toggle('hidden'); return form.pass.focus(); }
       if (b.dataset.act === 'block') return run(b, 'staff_set_active', { p_id: s.id, p_active: !s.active }, s.active ? `${s.name} ya no puede entrar` : `${s.name} puede entrar otra vez`);
       if (b.dataset.confirm !== '1') { b.dataset.confirm = '1'; b.textContent = '¿Seguro?'; return; }
-      run(b, 'staff_delete', { p_id: s.id }, 'Puesto eliminado');
+      run(b, 'staff_delete', { p_id: s.id }, 'Puesto quitado');
     });
     form.onsubmit = e => {
       e.preventDefault();
@@ -65,20 +64,33 @@ export async function loadStaff() {
   });
 }
 
-$('#staffForm').addEventListener('input', () => {
-  const login = loginOf($('#staffForm').name.value);
-  $('#staffHint').textContent = login ? `Entrará con el nombre "${$('#staffForm').name.value.trim()}" (usuario ${login}) y esta contraseña.` : '';
-});
-$('#staffForm').onsubmit = async e => {
-  e.preventDefault();
-  const f = e.target, b = f.querySelector('button'), name = f.name.value.trim();
-  b.disabled = true;
-  const { error } = await sb.rpc('staff_create', { p_name: name, p_login: loginOf(name), p_pass: f.pass.value });
-  b.disabled = false;
-  if (error) return toast(errText(error), false);
-  f.reset(); $('#staffHint').textContent = '';
-  toast(`Puesto creado: ${name}`); loadStaff();
-};
+// En la ficha del cliente: ofrecer, renombrar o quitar el puesto
+export async function drawOffer(client) {
+  const f = $('#offerForm'), name = `${client.first_name} ${client.last_name}`.trim();
+  f.classList.add('hidden');
+  if (client.is_admin) return;
+  const { data: s, error } = await sb.from('staff').select('*').eq('id', client.id).is('deleted_at', null).maybeSingle();
+  if (error) return toast(error.message, false);
+  if ($('#userDlg').dataset.client !== client.id) return; // mientras cargaba se ha abierto otra ficha
+  f.classList.remove('hidden');
+  f.name.value = s?.name || name;
+  $('#offerInfo').textContent = s ? `Tiene puesto${s.active ? '' : ' (bloqueado)'}. Entra al panel con su correo y su contraseña.`
+    : 'Si le das un puesto, al entrar con su correo y su contraseña irá directo al panel.';
+  $('#offerYes').textContent = !s ? 'Ofrecer puesto' : s.active ? 'Guardar nombre' : 'Desbloquear';
+  const no = $('#offerNo'); no.classList.toggle('hidden', !s); no.dataset.confirm = ''; no.textContent = 'Quitar puesto';
+  const run = async (btn, fn, args, ok) => {
+    btn.disabled = true;
+    const { error } = await sb.rpc(fn, args);
+    btn.disabled = false;
+    if (error) return toast(errText(error), false);
+    toast(ok); drawOffer(client);
+  };
+  f.onsubmit = e => { e.preventDefault(); run($('#offerYes'), 'staff_offer', { p_user: client.id, p_name: f.name.value }, s ? 'Puesto guardado' : 'Puesto dado'); };
+  no.onclick = () => {
+    if (no.dataset.confirm !== '1') { no.dataset.confirm = '1'; no.textContent = '¿Seguro?'; return; }
+    run(no, 'staff_delete', { p_id: client.id }, 'Puesto quitado. Sigue siendo cliente');
+  };
+}
 
 // ---------- Vigilancia ----------
 const PAGE = 100;

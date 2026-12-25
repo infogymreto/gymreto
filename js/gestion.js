@@ -1,6 +1,6 @@
 // Gestión: pagos, gastos y factura global de las ventas en efectivo. Solo la usa el jefe.
 // Los permisos están en la base de datos (supabase/schema.sql); el código (PIN) es una segunda barrera en la pantalla.
-import { sb, $, esc, toast } from './common.js?v=34';
+import { sb, $, esc, toast } from './common.js?v=35';
 
 const pad = n => String(n).padStart(2, '0');
 const ymd = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;

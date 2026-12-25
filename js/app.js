@@ -1,5 +1,5 @@
-import { sb, $, esc, nl2br, fmtDate, fmtTime, fmtDateTime, MONTHS, REASONS, toast, drawQR, qrSig, connection, watchUpdates } from './common.js?v=34';
-import { bindParq, initParq, clearParq } from './parq.js?v=34';
+import { sb, $, esc, nl2br, fmtDate, fmtTime, fmtDateTime, MONTHS, REASONS, toast, drawQR, qrSig, connection, watchUpdates } from './common.js?v=35';
+import { bindParq, initParq, clearParq } from './parq.js?v=35';
 
 let me = null;          // perfil
 let calY, calM, selDay; // calendario
@@ -23,6 +23,7 @@ $('#loginForm').onsubmit = async e => {
   const f = new FormData(e.target);
   const btn = e.target.querySelector('[type=submit]');
   btn.disabled = true; btn.textContent = 'Entrando…';
+  sessionStorage.removeItem('gr_app');
   $('#authMsg').classList.add('hidden');
   try {
     const { error } = await sb.auth.signInWithPassword({ email: f.get('email').trim(), password: f.get('password') });
@@ -160,7 +161,11 @@ async function start() {
   }
   if (!user) return showAuth();
   if (user.email?.endsWith('@puesto.invalid')) return location.replace('admin.html'); // un puesto no es un cliente
-  let { data, error } = await sb.from('profiles').select('*').eq('id', user.id).maybeSingle();
+  const [prof, staff] = await Promise.all([
+    sb.from('profiles').select('*').eq('id', user.id).maybeSingle(), sb.rpc('is_staff').then(r => r.data === true, () => false)]);
+  // Quien tiene un puesto entra directo al panel; desde allí puede volver a su app de cliente con el botón "App"
+  if (staff && !sessionStorage.getItem('gr_app')) return location.replace('admin.html');
+  let { data, error } = prof;
   if (error && cacheGet('gr_me')?.id === user.id) { data = cacheGet('gr_me'); error = null; showOffline(true); }
   else if (data) { cacheSet('gr_me', data); showOffline(false); }
   if (!error && !data) {
@@ -179,7 +184,7 @@ async function start() {
   $('#app').classList.remove('hidden');
   document.body.classList.add('in-app');
   $('#userName').textContent = me.first_name;
-  $('#adminLink').classList.toggle('hidden', !me.is_admin);
+  $('#adminLink').classList.toggle('hidden', !me.is_admin && !staff);
   $('#delAccount').classList.toggle('hidden', me.is_admin);
   loadHome();
   initParq(me);

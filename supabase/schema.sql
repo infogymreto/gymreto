@@ -33,6 +33,8 @@ create table if not exists public.staff (
   deleted_at  timestamptz
 );
 create unique index if not exists staff_login on public.staff (login) where deleted_at is null;
+-- own_login: es un cliente al que el jefe ha ofrecido un puesto; entra con su propio correo y contraseña
+alter table public.staff add column if not exists own_login boolean not null default false;
 alter table public.staff enable row level security;
 drop policy if exists "jefe ve puestos" on public.staff;
 create policy "jefe ve puestos" on public.staff for select using (public.is_admin());
@@ -1224,7 +1226,7 @@ create or replace function public.audit_login()
 returns trigger language plpgsql security definer set search_path = public as $$
 begin
   insert into audit_log (actor, actor_name, actor_role, kind, action)
-  select id, name, 'puesto', 'acceso', 'Inició sesión' from staff where id = new.id
+  select id, name, 'puesto', 'acceso', 'Inició sesión' from staff where id = new.id and (active or not own_login)
   union all
   select id, trim(first_name || ' ' || last_name), 'jefe', 'acceso', 'Inició sesión' from profiles where id = new.id and is_admin;
   return null;
@@ -1236,12 +1238,12 @@ drop trigger if exists on_auth_login on auth.users;
 create trigger on_auth_login after update of last_sign_in_at on auth.users
   for each row when (old.last_sign_in_at is distinct from new.last_sign_in_at) execute function public.audit_login();
 
--- ---------- Solo el jefe puede cambiar la contraseña o el usuario de un puesto ----------
+-- ---------- Solo el jefe puede cambiar la contraseña de un puesto con login creado por él ----------
 -- Las funciones del jefe marcan 'gymreto.jefe' dentro de su transacción; cualquier otro camino se rechaza.
 create or replace function public.protect_staff_login()
 returns trigger language plpgsql security definer set search_path = public as $$
 begin
-  if coalesce(current_setting('gymreto.jefe', true), '') <> '1' and exists (select 1 from staff where id = new.id) then
+  if coalesce(current_setting('gymreto.jefe', true), '') <> '1' and exists (select 1 from staff where id = new.id and not own_login) then
     raise exception 'Solo el jefe puede cambiar los datos de acceso de un puesto';
   end if;
   return new;
@@ -1285,7 +1287,7 @@ returns void language plpgsql security definer set search_path = public, extensi
 begin
   if not is_admin() then raise exception 'solo_admin'; end if;
   perform check_staff_pass(p_pass);
-  if not exists (select 1 from staff where id = p_id and deleted_at is null) then raise exception 'no_existe'; end if;
+  if not exists (select 1 from staff where id = p_id and deleted_at is null and not own_login) then raise exception 'no_existe'; end if;
   perform set_config('gymreto.jefe', '1', true);
   update auth.users set encrypted_password = crypt(p_pass, gen_salt('bf', 10)), updated_at = now() where id = p_id;
   perform set_config('gymreto.jefe', '', true);
@@ -1299,21 +1301,51 @@ begin
   if not is_admin() then raise exception 'solo_admin'; end if;
   update staff set active = p_active where id = p_id and deleted_at is null;
   if not found then raise exception 'no_existe'; end if;
-  update auth.users set banned_until = case when p_active then null else now() + interval '100 years' end where id = p_id;
-  if not p_active then delete from auth.sessions where user_id = p_id; end if;
+  -- Si es un cliente con puesto, solo pierde el panel: su cuenta de cliente sigue igual
+  if not (select own_login from staff where id = p_id) then
+    update auth.users set banned_until = case when p_active then null else now() + interval '100 years' end where id = p_id;
+    if not p_active then delete from auth.sessions where user_id = p_id; end if;
+  end if;
   perform audit('puestos', case when p_active then 'Desbloqueó un puesto' else 'Bloqueó un puesto' end, (select name from staff where id = p_id));
 end $$;
 
--- Quita el login; lo que hizo se conserva en Vigilancia
+-- Quita el puesto; lo que hizo se conserva en Vigilancia. Si es un cliente, conserva su cuenta de cliente
 create or replace function public.staff_delete(p_id uuid)
 returns void language plpgsql security definer set search_path = public as $$
 begin
   if not is_admin() then raise exception 'solo_admin'; end if;
   update staff set active = false, deleted_at = now() where id = p_id and deleted_at is null;
   if not found then raise exception 'no_existe'; end if;
-  delete from auth.users where id = p_id;
+  delete from auth.users u using staff s where u.id = p_id and s.id = u.id and not s.own_login;
   perform audit('puestos', 'Eliminó un puesto', (select name from staff where id = p_id));
 end $$;
+
+-- El jefe ofrece un puesto a un cliente ya registrado (o le cambia el nombre del puesto)
+create or replace function public.staff_offer(p_user uuid, p_name text)
+returns void language plpgsql security definer set search_path = public as $$
+declare v_name text := trim(coalesce(p_name, ''));
+begin
+  if not is_admin() then raise exception 'solo_admin'; end if;
+  if v_name = '' or length(v_name) > 60 then raise exception 'nombre_no_valido'; end if;
+  if not exists (select 1 from profiles where id = p_user and not is_admin) then raise exception 'no_existe'; end if;
+  insert into staff (id, name, login, own_login) select id, v_name, email, true from profiles where id = p_user
+  on conflict (id) do update set name = excluded.name, login = excluded.login, active = true, deleted_at = null;
+  perform audit('puestos', 'Dio un puesto', v_name, client_name(p_user));
+end $$;
+revoke all on function public.staff_offer(uuid, text) from public, anon;
+grant execute on function public.staff_offer(uuid, text) to authenticated;
+
+-- Si se borra la cuenta del cliente, su puesto se cierra
+create or replace function public.staff_profile_gone()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  update staff set active = false, deleted_at = now() where id = old.id and deleted_at is null;
+  return null;
+end $$;
+revoke all on function public.staff_profile_gone() from public, anon, authenticated;
+drop trigger if exists staff_profile_gone on public.profiles;
+create trigger staff_profile_gone after delete on public.profiles
+  for each row execute function public.staff_profile_gone();
 
 create or replace function public.staff_list()
 returns table (id uuid, name text, login text, active boolean, deleted boolean, created_at timestamptz,
@@ -1334,7 +1366,7 @@ declare v json;
 begin
   if is_admin() then select json_build_object('role', 'jefe', 'name', trim(first_name || ' ' || last_name)) into v from profiles where id = auth.uid();
   elsif is_staff() then select json_build_object('role', 'puesto', 'name', name) into v from staff where id = auth.uid();
-  elsif exists (select 1 from staff where id = auth.uid()) then return json_build_object('role', 'bloqueado');
+  elsif exists (select 1 from staff where id = auth.uid() and not own_login) then return json_build_object('role', 'bloqueado');
   else return json_build_object('role', null); end if;
   if not exists (select 1 from audit_log where actor = auth.uid() and at > now() - interval '30 minutes') then
     perform audit('acceso', 'Abrió el panel');
