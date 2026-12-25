@@ -322,3 +322,11 @@ button.card.stat:hover { border-color: var(--accent); }
 .clean-bar.hidden { display: none; }
 .clean-bar .row-btns { margin-left: auto; }
 body:has(#cleanBar:not(.hidden)) main { padding-bottom: 130px; }
+
+/* Borrar cliente / borrar mi cuenta */
+.gone-item { display: flex; align-items: center; gap: 10px; }
+.gone-item .btn { margin-left: auto; flex: none; }
+.gone-box { margin-top: 16px; }
+.danger-zone { margin-top: 24px; }
+.del-account { display: block; margin: 32px auto 8px; color: var(--muted); }
+.del-account.hidden { display: none; }

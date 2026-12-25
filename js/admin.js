@@ -1,4 +1,4 @@
-import { sb, $, esc, nl2br, fmtDate, fmtTime, fmtDateTime, MONTHS, toast, renderMonth, drawQR, testBases, watchUpdates } from './common.js?v=30';
+import { sb, $, esc, nl2br, fmtDate, fmtTime, fmtDateTime, MONTHS, toast, renderMonth, drawQR, testBases, watchUpdates } from './common.js?v=31';
 
 let users = [];
 let current = null;
@@ -132,6 +132,27 @@ async function loadUsers() {
   };
   $('#actList').innerHTML = [...new Set(users.map(x => x.activity).filter(Boolean))].map(a => `<option>${esc(a)}</option>`).join('');
   drawUsers();
+  loadGone();
+}
+
+// Clientes borrados: aviso cuando uno borra su propia cuenta (hasta que el jefe lo marca como visto) y lista completa
+async function loadGone() {
+  const { data, error } = await sb.from('deleted_accounts').select('*').order('created_at', { ascending: false }).limit(200);
+  if (error) return;
+  const news = data.filter(d => !d.seen);
+  $('#goneBar').innerHTML = news.length ? `<div class="alert-item amber gone-item">
+    <span>⚠️ ${news.length === 1 ? 'Un cliente ha borrado su cuenta' : `${news.length} clientes han borrado su cuenta`}: <b>${news.map(d => esc(d.name)).join(', ')}</b>. Sus pagos se conservan.</span>
+    <button class="btn small ghost" id="goneOk" type="button">Entendido</button></div>` : '';
+  $('#goneBar').classList.toggle('hidden', !news.length);
+  if (news.length) $('#goneOk').onclick = async () => {
+    const { error } = await sb.from('deleted_accounts').update({ seen: true }).in('id', news.map(d => d.id));
+    if (error) return toast(error.message, false);
+    loadGone();
+  };
+  $('#goneBox').classList.toggle('hidden', !data.length);
+  $('#goneCount').textContent = data.length;
+  $('#goneList').innerHTML = data.map(d => `<div class="item"><div><b>${esc(d.name)}</b> <span class="muted small">${esc(d.phone)}</span></div>
+    <span class="muted small">${fmtDateTime(d.created_at)} · ${d.deleted_by === 'cliente' ? 'borró su cuenta' : 'borrado desde el panel'}</span></div>`).join('');
 }
 
 $('#search').oninput = drawUsers;
@@ -172,6 +193,8 @@ async function openUser(id) {
   const mf = $('#memberForm');
   for (const k of ['activity', 'fee', 'notes']) mf[k].value = current[k] ?? '';
   payHint(); addHint();
+  $('#delClientBox').classList.toggle('hidden', current.is_admin); // el jefe no se puede borrar
+  askDelClient(false);
   renderUserHead();
   $('#userDlg').showModal();
   loadUserDetail();
@@ -204,7 +227,7 @@ async function loadUserDetail() {
     const st = p.expires_on < t ? ['Caducado', 'red'] : p.starts_on > t ? ['Empieza pronto', ''] : p.remaining <= 0 ? ['Gastado', ''] : ['Activo', 'green'];
     return `<div class="item"><div><b>${p.remaining}</b> de ${p.amount} sesiones <span class="tag ${st[1]}">${st[0]}</span>
       <div class="small muted">del ${fd(p.starts_on)} al ${fd(p.expires_on)}</div></div>
-      <div class="row-btns"><button class="btn small ghost" data-minus="${p.id}" ${p.remaining <= 0 ? 'disabled' : ''}>−1</button>
+      <div class="row-btns"><button class="btn small ghost" data-minus="${p.id}" ${p.remaining <= 0 ? 'disabled' : ''}>Quitar 1</button>
       <button class="btn small danger" data-delpack="${p.id}">Borrar</button></div></div>`;
   }).join('') || '<p class="muted">Sin bonos. Añade sesiones arriba.</p>';
   $('#uPacks').querySelectorAll('[data-minus]').forEach(b => b.onclick = async () => {
@@ -226,11 +249,45 @@ async function loadUserDetail() {
     loadUserDetail();
   });
   $('#uCount').textContent = ent?.length || 0;
-  $('#uEntries').innerHTML = (ent || []).map(x => `<div class="item"><span>${fmtDateTime(x.created_at)}</span><span class="muted small">${esc(x.door)}</span></div>`).join('') || '<p class="muted">Todavía no ha entrado.</p>';
+  $('#uEntries').innerHTML = (ent || []).map(x => `<div class="item"><div><span>${fmtDateTime(x.created_at)}</span> <span class="muted small">${esc(x.door)}</span></div>
+    <div class="row-btns wrap"><button class="btn small danger" data-delentry="${x.id}">Borrar</button></div></div>`).join('') || '<p class="muted">Todavía no ha entrado.</p>';
+  $('#uEntries').querySelectorAll('[data-delentry]').forEach(b => b.onclick = () => {
+    const box = b.parentElement, entry = +b.dataset.delentry;
+    box.innerHTML = `<button class="btn small danger" data-r="1">Borrar y devolver sesión</button>
+      <button class="btn small danger" data-r="">Solo borrar</button><button class="btn small ghost" data-no>Cancelar</button>`;
+    box.querySelector('[data-no]').onclick = loadUserDetail;
+    box.querySelectorAll('[data-r]').forEach(x => x.onclick = async () => {
+      box.querySelectorAll('button').forEach(y => { y.disabled = true; });
+      const refund = !!x.dataset.r;
+      const { data, error } = await sb.rpc('admin_delete_entry', { p_entry: entry, p_refund: refund });
+      if (error || !data?.ok) toast(error?.message || 'Esa entrada ya no existe', false);
+      else if (refund && !data.refunded) toast('Entrada borrada, pero no hay ningún bono al que devolver la sesión', false);
+      else toast(refund ? 'Entrada borrada y sesión devuelta' : 'Entrada borrada');
+      refreshCurrent();
+    });
+  });
   const b = (bk || []).map(x => x.classes).filter(Boolean).sort((a, c) => new Date(c.starts_at) - new Date(a.starts_at));
   $('#uBookings').innerHTML = b.map(c => `<div class="item"><b>${esc(c.title)}</b><span class="muted small">${fmtDateTime(c.starts_at)}</span></div>`).join('') || '<p class="muted">Ninguna.</p>';
 }
 $('#closeDlg').onclick = () => $('#userDlg').close();
+
+// Borrar cliente (sus pagos se conservan)
+function askDelClient(on) {
+  $('#delClientName').textContent = `${current.first_name} ${current.last_name}`;
+  $('#delClient').classList.toggle('hidden', on);
+  $('#delClientAsk').classList.toggle('hidden', !on);
+}
+$('#delClient').onclick = () => { askDelClient(true); $('#delClientAsk').scrollIntoView({ block: 'nearest' }); };
+$('#delClientNo').onclick = () => askDelClient(false);
+$('#delClientYes').onclick = async () => {
+  const b = $('#delClientYes'); b.disabled = true;
+  const { data, error } = await sb.rpc('admin_delete_client', { p_user: current.id });
+  b.disabled = false;
+  if (error || !data?.ok) return toast(error?.message || 'No se pudo borrar', false);
+  $('#userDlg').close();
+  toast('✓ Cliente borrado. Sus pagos se conservan');
+  loadUsers();
+};
 
 // Registrar pago
 function payHint() {
@@ -690,6 +747,9 @@ $('#testConn').onclick = async () => {
 
 // ---------- Historial de pagos ----------
 let payRows = [];
+// Si el cliente ya no existe, se usan el nombre y el teléfono guardados en el pago
+const payName = p => p.profiles ? `${p.profiles.first_name} ${p.profiles.last_name}` : p.client_name;
+const payPhone = p => p.profiles ? p.profiles.phone : p.client_phone;
 const monthRange = ym => { const [y, m] = ym.split('-').map(Number); return [`${y}-${String(m).padStart(2, '0')}-01`, m === 12 ? `${y + 1}-01-01` : `${y}-${String(m + 1).padStart(2, '0')}-01`]; };
 async function fetchPayments(from, to) {
   const { data, error } = await sb.from('payments').select('*, profiles(first_name,last_name,phone)')
@@ -709,7 +769,7 @@ $('#paySearch').oninput = drawPayments;
 function filteredPays() {
   const q = $('#paySearch').value.toLowerCase().trim(), m = $('#payMethod').value;
   return payRows.filter(p => (!m || p.method === m) &&
-    (!q || `${p.profiles?.first_name} ${p.profiles?.last_name} ${p.profiles?.phone}`.toLowerCase().includes(q)));
+    (!q || `${payName(p)} ${payPhone(p)}`.toLowerCase().includes(q)));
 }
 function drawPayments() {
   const list = filteredPays();
@@ -719,7 +779,7 @@ function drawPayments() {
     <div class="card stat"><strong>${list.length}</strong><span>Pagos</span></div>` +
     Object.entries(by).map(([k, v]) => `<div class="card stat"><strong>${euro(v)}</strong><span>${esc(k)}</span></div>`).join('');
   $('#payTable tbody').innerHTML = list.map(p => `<tr>
-    <td>${fd(p.paid_on)}</td><td><b>${esc(p.profiles?.first_name)} ${esc(p.profiles?.last_name)}</b></td>
+    <td>${fd(p.paid_on)}</td><td><b>${esc(payName(p))}</b>${p.profiles ? '' : ' <span class="tag">borrado</span>'}</td>
     <td class="small">${esc(p.concept || '—')}</td><td>${p.sessions || '—'}</td><td class="small">${esc(p.method)}</td>
     <td><b>${euro(p.amount)}</b></td><td class="small">${fd(p.period_to)}</td></tr>`).join('')
     || '<tr><td colspan="7" class="muted">No hay pagos este mes.</td></tr>';
@@ -729,7 +789,7 @@ function downloadCsv(rows, name) {
   const cell = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
   const lines = [['Fecha', 'Cliente', 'Teléfono', 'Concepto', 'Sesiones', 'Método', 'Importe', 'Pagado hasta'].map(cell).join(';')];
   for (const p of [...rows].sort((a, b) => a.paid_on.localeCompare(b.paid_on)))
-    lines.push([fd(p.paid_on), `${p.profiles?.first_name || ''} ${p.profiles?.last_name || ''}`, p.profiles?.phone, p.concept, p.sessions, p.method, num(p.amount), p.period_to ? fd(p.period_to) : ''].map(cell).join(';'));
+    lines.push([fd(p.paid_on), payName(p) + (p.profiles ? '' : ' (borrado)'), payPhone(p), p.concept, p.sessions, p.method, num(p.amount), p.period_to ? fd(p.period_to) : ''].map(cell).join(';'));
   lines.push(['', '', '', '', '', 'Total', num(rows.reduce((a, p) => a + Number(p.amount), 0)), ''].map(cell).join(';'));
   const blob = new Blob(['﻿' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click();

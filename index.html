@@ -12,7 +12,7 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
   <meta name="apple-mobile-web-app-title" content="GymReto">
-  <link rel="stylesheet" href="css/style.css?v=30">
+  <link rel="stylesheet" href="css/style.css?v=31">
 </head>
 <body>
   <!-- Acceso / registro -->
@@ -85,6 +85,8 @@
 
         <h3>Avisos</h3>
         <div id="notices" class="list"></div>
+
+        <button id="delAccount" class="link small del-account" type="button">Borrar mi cuenta</button>
       </div>
 
       <div id="tab-clases" class="tab hidden">
@@ -135,6 +137,19 @@
     </nav>
   </section>
 
+  <!-- Borrar mi cuenta -->
+  <dialog id="delDlg">
+    <form id="delForm" class="dlg-body form">
+      <button class="close" id="delClose" type="button" aria-label="Cerrar">✕</button>
+      <h2>Borrar mi cuenta</h2>
+      <p>Perderás tu acceso, tus sesiones y tus reservas. <b>No se puede deshacer.</b></p>
+      <p class="muted small">El gimnasio conserva el historial de tus pagos, con tu nombre y tu teléfono.</p>
+      <label>Escribe BORRAR para confirmar<input id="delWord" autocomplete="off" autocapitalize="characters"></label>
+      <button class="btn danger" id="delYes" type="submit" disabled>Borrar mi cuenta para siempre</button>
+      <button class="btn ghost" id="delNo" type="button">Cancelar</button>
+    </form>
+  </dialog>
+
   <!-- Instalar la app -->
   <div id="installBar" class="install hidden">
     <img src="icon-192.png" alt="">
@@ -161,8 +176,8 @@
     function showErr(m) { var d = document.getElementById('jsErr') || document.body.appendChild(Object.assign(document.createElement('div'), { id: 'jsErr' }));
       d.textContent = 'Error: ' + m; }
   </script>
-  <div class="ver">v30</div>
+  <div class="ver">v31</div>
   <script src="vendor/supabase.js"></script>
-  <script type="module" src="js/app.js?v=30"></script>
+  <script type="module" src="js/app.js?v=31"></script>
 </body>
 </html>
