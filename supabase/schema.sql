@@ -769,21 +769,7 @@ grant execute on function public.my_qr_secret() to authenticated;
 -- =====================================================================
 -- Historial de pagos: resumen mensual por correo (día 1 de cada mes, con Excel adjunto)
 -- =====================================================================
-create or replace function public.payments_csv(p_from date, p_to date)
-returns text language sql stable security definer set search_path = public as $$
-  select 'Fecha;Cliente;Teléfono;Concepto;Sesiones;Método;Importe;Pagado hasta' || E'\r\n' ||
-    coalesce(string_agg(
-      to_char(pay.paid_on, 'DD/MM/YYYY') || ';' ||
-      replace(p.first_name || ' ' || p.last_name, ';', ',') || ';' || replace(p.phone, ';', ',') || ';' ||
-      replace(pay.concept, ';', ',') || ';' || pay.sessions || ';' || pay.method || ';' ||
-      replace(to_char(pay.amount, 'FM999990.00'), '.', ',') || ';' || coalesce(to_char(pay.period_to, 'DD/MM/YYYY'), ''),
-      E'\r\n' order by pay.paid_on, p.first_name), '') || E'\r\n;;;;;Total;' ||
-    replace(to_char(coalesce(sum(pay.amount), 0), 'FM9999990.00'), '.', ',') || ';'
-  from payments pay join profiles p on p.id = pay.user_id
-  where pay.paid_on >= p_from and pay.paid_on < p_to;
-$$;
-revoke all on function public.payments_csv(date, date) from public, anon, authenticated;
-
+-- (payments_csv, el contenido del Excel, está definida al final del archivo)
 create or replace function public.monthly_payments_report()
 returns int language plpgsql security definer set search_path = public as $$
 declare v_from date := (date_trunc('month', today_es()) - interval '1 month')::date;
@@ -811,3 +797,121 @@ begin
 exception when others then
   raise notice 'No se pudo programar el resumen mensual: %', sqlerrm;
 end $$;
+
+
+-- =====================================================================
+-- Borrar clientes conservando siempre su historial de pagos
+-- =====================================================================
+-- El pago guarda el nombre y el teléfono: así sigue en el historial cuando el cliente ya no existe
+alter table public.payments add column if not exists client_name  text not null default '';
+alter table public.payments add column if not exists client_phone text not null default '';
+alter table public.payments alter column user_id drop not null;
+alter table public.payments drop constraint if exists payments_user_id_fkey;
+alter table public.payments add constraint payments_user_id_fkey
+  foreign key (user_id) references public.profiles on delete set null;
+
+-- Cuentas borradas (solo las ve el jefe)
+create table if not exists public.deleted_accounts (
+  id          bigint generated always as identity primary key,
+  name        text not null default '',
+  phone       text not null default '',
+  deleted_by  text not null default 'jefe',   -- 'cliente' o 'jefe'
+  seen        boolean not null default false, -- el jefe ya ha visto el aviso
+  created_at  timestamptz not null default now()
+);
+alter table public.deleted_accounts enable row level security;
+drop policy if exists "admin ve cuentas borradas" on public.deleted_accounts;
+create policy "admin ve cuentas borradas" on public.deleted_accounts
+  for all using (public.is_admin()) with check (public.is_admin());
+revoke all on public.deleted_accounts from anon;
+grant select, update, delete on public.deleted_accounts to authenticated;
+
+-- Pase lo que pase (jefe, cliente o borrado a mano en Supabase), antes de borrar se guardan los datos en sus pagos
+create or replace function public.before_profile_delete()
+returns trigger language plpgsql security definer set search_path = public as $$
+declare v_name text := trim(old.first_name || ' ' || old.last_name);
+        v_self boolean := coalesce(auth.uid() = old.id, false);
+begin
+  update payments set client_name = v_name, client_phone = old.phone where user_id = old.id;
+  insert into deleted_accounts (name, phone, deleted_by, seen)
+  values (v_name, old.phone, case when v_self then 'cliente' else 'jefe' end, not v_self);
+  -- Si se ha borrado el propio cliente, aviso al jefe (en la app y por correo)
+  if v_self then
+    insert into notifications (title, body, user_id, auto_key)
+    select 'Un cliente ha borrado su cuenta',
+           v_name || coalesce(' (' || nullif(old.phone, '') || ')', '') || ' ha borrado su cuenta de GymReto. Su historial de pagos se conserva en el panel, en Pagos.',
+           p.id, 'baja:' || old.id || ':' || p.id
+    from profiles p where p.is_admin and p.id <> old.id
+    on conflict (auto_key) do nothing;
+  end if;
+  return old;
+end $$;
+revoke all on function public.before_profile_delete() from public, anon, authenticated;
+drop trigger if exists profiles_before_delete on public.profiles;
+create trigger profiles_before_delete before delete on public.profiles
+  for each row execute function public.before_profile_delete();
+
+-- El jefe borra a un cliente
+create or replace function public.admin_delete_client(p_user uuid)
+returns json language plpgsql security definer set search_path = public as $$
+begin
+  if not public.is_admin() then raise exception 'solo_admin'; end if;
+  if exists (select 1 from profiles where id = p_user and is_admin) then
+    return json_build_object('ok', false, 'reason', 'es_jefe');
+  end if;
+  delete from auth.users where id = p_user;
+  return json_build_object('ok', found);
+end $$;
+revoke all on function public.admin_delete_client(uuid) from public, anon;
+grant execute on function public.admin_delete_client(uuid) to authenticated;
+
+-- El cliente borra su propia cuenta (el jefe no puede, para no quedarse sin panel)
+create or replace function public.delete_my_account()
+returns json language plpgsql security definer set search_path = public as $$
+begin
+  if auth.uid() is null then raise exception 'no_autenticado'; end if;
+  if public.is_admin() then return json_build_object('ok', false, 'reason', 'es_jefe'); end if;
+  -- Solo clientes: un login sin ficha de cliente (por ejemplo, un puesto) no se puede borrar solo
+  if not exists (select 1 from profiles where id = auth.uid()) then return json_build_object('ok', false, 'reason', 'no_es_cliente'); end if;
+  delete from auth.users where id = auth.uid();
+  return json_build_object('ok', found);
+end $$;
+revoke all on function public.delete_my_account() from public, anon;
+grant execute on function public.delete_my_account() to authenticated;
+
+-- El jefe borra una entrada del registro y, si quiere, devuelve la sesión al cliente
+create or replace function public.admin_delete_entry(p_entry bigint, p_refund boolean default false)
+returns json language plpgsql security definer set search_path = public as $$
+declare e entries%rowtype; v_day date; v_pack bigint;
+begin
+  if not public.is_admin() then raise exception 'solo_admin'; end if;
+  delete from entries where id = p_entry returning * into e;
+  if not found then return json_build_object('ok', false, 'reason', 'no_existe'); end if;
+  if p_refund then
+    v_day := (e.created_at at time zone 'Europe/Madrid')::date;
+    select id into v_pack from session_packs
+      where user_id = e.user_id and remaining < amount and starts_on <= v_day and expires_on >= v_day
+      order by expires_on, id limit 1 for update;
+    if v_pack is not null then update session_packs set remaining = remaining + 1 where id = v_pack; end if;
+  end if;
+  return json_build_object('ok', true, 'refunded', v_pack is not null);
+end $$;
+revoke all on function public.admin_delete_entry(bigint, boolean) from public, anon;
+grant execute on function public.admin_delete_entry(bigint, boolean) to authenticated;
+
+-- El Excel mensual incluye también los pagos de clientes borrados
+create or replace function public.payments_csv(p_from date, p_to date)
+returns text language sql stable security definer set search_path = public as $$
+  select 'Fecha;Cliente;Teléfono;Concepto;Sesiones;Método;Importe;Pagado hasta' || E'\r\n' ||
+    coalesce(string_agg(
+      to_char(pay.paid_on, 'DD/MM/YYYY') || ';' ||
+      replace(coalesce(p.first_name || ' ' || p.last_name, pay.client_name || ' (borrado)'), ';', ',') || ';' ||
+      replace(coalesce(p.phone, pay.client_phone), ';', ',') || ';' ||
+      replace(pay.concept, ';', ',') || ';' || pay.sessions || ';' || pay.method || ';' ||
+      replace(to_char(pay.amount, 'FM999990.00'), '.', ',') || ';' || coalesce(to_char(pay.period_to, 'DD/MM/YYYY'), ''),
+      E'\r\n' order by pay.paid_on, coalesce(p.first_name, pay.client_name)), '') || E'\r\n;;;;;Total;' ||
+    replace(to_char(coalesce(sum(pay.amount), 0), 'FM9999990.00'), '.', ',') || ';'
+  from payments pay left join profiles p on p.id = pay.user_id
+  where pay.paid_on >= p_from and pay.paid_on < p_to;
+$$;
+revoke all on function public.payments_csv(date, date) from public, anon, authenticated;
