@@ -10,6 +10,7 @@ sesiones que se descuentan al pasar por la puerta, calendario de clases y panel 
 | `index.html` | Clientes | Registro (nombre, apellido, teléfono, correo) con correo de confirmación. Menú Home / Clases / Nutrición / Entreno. Botón **ENTRAR** que genera un QR válido 20 s. |
 | `admin.html` | El jefe | Usuarios con sus entradas y sesiones, añadir/quitar sesiones, crear clases (con repetición semanal), ver apuntados, enviar avisos con texto e imagen, editar Nutrición y Entreno, crear lectores de puerta y el QR para recepción. |
 | `admin.html` (puestos) | El personal | Cada persona entra con el nombre y la contraseña que le crea el jefe en **Puestos**. Ve clientes, registra pagos, añade sesiones, gestiona clases y envía avisos. Todo queda apuntado en **Vigilancia**, que solo ve el jefe. |
+| `admin.html` (Gestión) | Solo el jefe, con código | Pagos y gastos con descarga en Excel y PDF, y **factura global** de las ventas en efectivo: numeración propia, IVA separado, y cada pago entra como mucho en una factura. |
 | `puerta.html` | La tablet/móvil de la entrada | Lee el QR con la cámara, lo comprueba y, si vale, descuenta 1 sesión, registra la entrada y (opcional) abre la puerta. |
 | `supabase/schema.sql` | Instalación | Toda la base de datos y sus reglas de seguridad. |
 

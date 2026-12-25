@@ -1,5 +1,5 @@
-import { sb, $, esc, nl2br, fmtDate, fmtTime, fmtDateTime, MONTHS, REASONS, toast, drawQR, qrSig, connection, watchUpdates } from './common.js?v=33';
-import { bindParq, initParq, clearParq } from './parq.js?v=33';
+import { sb, $, esc, nl2br, fmtDate, fmtTime, fmtDateTime, MONTHS, REASONS, toast, drawQR, qrSig, connection, watchUpdates } from './common.js?v=34';
+import { bindParq, initParq, clearParq } from './parq.js?v=34';
 
 let me = null;          // perfil
 let calY, calM, selDay; // calendario

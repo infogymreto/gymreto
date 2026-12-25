@@ -1404,3 +1404,171 @@ begin
 end $$;
 revoke all on function public.submit_parq(jsonb, text, text, text, boolean) from public, anon;
 grant execute on function public.submit_parq(jsonb, text, text, text, boolean) to authenticated;
+
+-- =====================================================================
+-- Gestión: gastos y factura global de las ventas en efectivo (solo el jefe)
+-- =====================================================================
+
+-- Si un pago llega sin método, no se da por hecho que fue en efectivo
+alter table public.payments alter column method set default 'sin indicar';
+
+create table if not exists public.expenses (
+  id          bigint generated always as identity primary key,
+  spent_on    date not null,
+  concept     text not null check (trim(concept) <> ''),
+  category    text not null default 'Otros',
+  supplier    text not null default '',        -- proveedor o nº de factura
+  method      text not null default 'sin indicar',
+  amount      numeric(10,2) not null check (amount > 0),
+  created_at  timestamptz not null default now()
+);
+create index if not exists expenses_spent_on on public.expenses (spent_on);
+alter table public.expenses enable row level security;
+drop policy if exists "jefe gestiona gastos" on public.expenses;
+create policy "jefe gestiona gastos" on public.expenses
+  for all to authenticated using ((select public.is_admin())) with check ((select public.is_admin()));
+revoke all on public.expenses from anon, authenticated;
+grant select, insert, delete on public.expenses to authenticated;
+
+-- Datos fiscales del gimnasio (una sola fila; los rellena el jefe en el panel)
+create table if not exists public.fiscal_settings (
+  id        boolean primary key default true check (id),
+  name      text not null default '',
+  nif       text not null default '',
+  address   text not null default '',
+  zip       text not null default '',
+  city      text not null default '',
+  province  text not null default '',
+  phone     text not null default '',
+  email     text not null default '',
+  customer  text not null default 'Clientes varios (ventas en efectivo)',
+  concept   text not null default 'Servicios de gimnasio cobrados en efectivo',
+  note      text not null default '',
+  series    text not null default 'EF' check (series ~ '^[A-Z0-9]{1,10}$'),
+  vat_rate  numeric(4,2) not null default 21 check (vat_rate >= 0 and vat_rate < 100)
+);
+insert into public.fiscal_settings (id) values (true) on conflict do nothing;
+alter table public.fiscal_settings enable row level security;
+drop policy if exists "jefe ve datos fiscales" on public.fiscal_settings;
+create policy "jefe ve datos fiscales" on public.fiscal_settings
+  for select to authenticated using ((select public.is_admin()));
+drop policy if exists "jefe cambia datos fiscales" on public.fiscal_settings;
+create policy "jefe cambia datos fiscales" on public.fiscal_settings
+  for update to authenticated using ((select public.is_admin())) with check ((select public.is_admin()));
+revoke all on public.fiscal_settings from anon, authenticated;
+grant select, update on public.fiscal_settings to authenticated;
+
+-- Facturas globales: guardan una copia de los datos fiscales y del detalle por día con los que se hicieron
+create table if not exists public.global_invoices (
+  id           bigint generated always as identity primary key,
+  series       text not null,
+  year         int  not null,
+  number       int  not null,
+  issued_on    date not null,
+  period_from  date not null,
+  period_to    date not null,
+  n_payments   int  not null,
+  total        numeric(12,2) not null,
+  base         numeric(12,2) not null,
+  vat          numeric(12,2) not null,
+  vat_rate     numeric(4,2) not null,
+  fiscal       jsonb not null,
+  days         jsonb not null,                 -- [{d, n, total}]
+  created_at   timestamptz not null default now(),
+  unique (series, year, number)
+);
+alter table public.global_invoices enable row level security;
+drop policy if exists "jefe ve facturas globales" on public.global_invoices;
+create policy "jefe ve facturas globales" on public.global_invoices
+  for select to authenticated using ((select public.is_admin()));
+revoke all on public.global_invoices from anon, authenticated;
+grant select on public.global_invoices to authenticated; -- se crean y se anulan solo con las funciones de abajo
+
+-- Cada pago entra como mucho en una factura
+alter table public.payments add column if not exists invoice_id bigint references public.global_invoices on delete set null;
+create index if not exists payments_invoice on public.payments (invoice_id) where invoice_id is not null;
+
+create or replace function public.invoice_label(i public.global_invoices)
+returns text language sql immutable set search_path = public as $$
+  select i.series || '-' || i.year || '-' || lpad(i.number::text, 4, '0') $$;
+
+-- Un pago ya facturado no se puede borrar ni cambiar (la factura dejaría de cuadrar)
+create or replace function public.protect_invoiced_payment()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if old.invoice_id is null then return case when tg_op = 'DELETE' then old else new end; end if;
+  if tg_op = 'DELETE' or (old.amount, old.method, old.paid_on) is distinct from (new.amount, new.method, new.paid_on) then
+    raise exception 'pago_facturado';
+  end if;
+  return new;
+end $$;
+drop trigger if exists protect_invoiced_payment on public.payments;
+create trigger protect_invoiced_payment before update or delete on public.payments
+  for each row execute function public.protect_invoiced_payment();
+
+-- Genera la factura con los pagos en efectivo del periodo que aún no están en otra factura.
+-- Los importes cobrados llevan el IVA incluido: base = total / (1 + IVA) y el resto es IVA.
+create or replace function public.create_global_invoice(p_from date, p_to date, p_issued_on date)
+returns public.global_invoices language plpgsql security definer set search_path = public as $$
+declare f fiscal_settings%rowtype; inv global_invoices%rowtype; v_ids bigint[]; v_total numeric; v_days jsonb; v_base numeric; v_num int;
+begin
+  if not public.is_admin() then raise exception 'solo_admin'; end if;
+  if p_from is null or p_to is null or p_issued_on is null or p_from > p_to then raise exception 'periodo_no_valido'; end if;
+  perform pg_advisory_xact_lock(hashtext('global_invoices'));
+  select * into f from fiscal_settings;
+  if '' in (trim(f.name), trim(f.nif), trim(f.address), trim(f.zip), trim(f.city)) then raise exception 'faltan_datos_fiscales'; end if;
+  if exists (select 1 from global_invoices where series = f.series and issued_on > p_issued_on) then raise exception 'fecha_anterior'; end if;
+
+  with c as (select id, paid_on, amount from payments
+             where method = 'efectivo' and amount > 0 and invoice_id is null and paid_on between p_from and p_to for update),
+       g as (select paid_on, count(*) n, sum(amount) t from c group by paid_on)
+  select (select array_agg(id) from c), (select sum(t) from g),
+         (select jsonb_agg(jsonb_build_object('d', paid_on, 'n', n, 'total', t) order by paid_on) from g)
+    into v_ids, v_total, v_days;
+  if v_ids is null then raise exception 'sin_ventas'; end if;
+
+  v_base := round(v_total / (1 + f.vat_rate / 100), 2);
+  select coalesce(max(number), 0) + 1 into v_num from global_invoices
+    where series = f.series and year = extract(year from p_issued_on);
+  insert into global_invoices (series, year, number, issued_on, period_from, period_to, n_payments, total, base, vat, vat_rate, fiscal, days)
+  values (f.series, extract(year from p_issued_on), v_num, p_issued_on, p_from, p_to, cardinality(v_ids), v_total, v_base, v_total - v_base,
+          f.vat_rate, to_jsonb(f) - 'id', v_days)
+  returning * into inv;
+  update payments set invoice_id = inv.id where id = any (v_ids);
+  perform audit('gastos', 'Generó una factura global', invoice_label(inv) || ' · ' || eur(v_total) || ' · del ' || dmy(p_from) || ' al ' || dmy(p_to));
+  return inv;
+end $$;
+
+-- Solo se puede anular la última de su serie y año: así no quedan huecos en la numeración
+create or replace function public.delete_last_global_invoice(p_id bigint)
+returns void language plpgsql security definer set search_path = public as $$
+declare inv global_invoices%rowtype;
+begin
+  if not public.is_admin() then raise exception 'solo_admin'; end if;
+  perform pg_advisory_xact_lock(hashtext('global_invoices'));
+  select * into inv from global_invoices where id = p_id;
+  if not found then raise exception 'no_existe'; end if;
+  if exists (select 1 from global_invoices where series = inv.series and year = inv.year and number > inv.number) then
+    raise exception 'no_es_la_ultima';
+  end if;
+  delete from global_invoices where id = p_id;
+  perform audit('gastos', 'Borró una factura global', invoice_label(inv) || ' · ' || eur(inv.total));
+end $$;
+
+create or replace function public.audit_expenses()
+returns trigger language plpgsql security definer set search_path = public as $$
+declare e expenses%rowtype;
+begin
+  if tg_op = 'INSERT' then e := new; else e := old; end if;
+  perform audit('gastos', case when tg_op = 'INSERT' then 'Añadió un gasto' else 'Borró un gasto' end,
+    e.concept || ' · ' || eur(e.amount) || ' · ' || e.method || ' · del ' || dmy(e.spent_on));
+  return null;
+end $$;
+drop trigger if exists audit_expenses on public.expenses;
+create trigger audit_expenses after insert or delete on public.expenses
+  for each row execute function public.audit_expenses();
+
+revoke all on function public.protect_invoiced_payment(), public.audit_expenses(),
+  public.invoice_label(public.global_invoices) from public, anon, authenticated;
+revoke all on function public.create_global_invoice(date, date, date), public.delete_last_global_invoice(bigint) from public, anon;
+grant execute on function public.create_global_invoice(date, date, date), public.delete_last_global_invoice(bigint) to authenticated;
