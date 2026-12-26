@@ -7,7 +7,7 @@
   <title>GymReto · Panel</title>
   <link rel="icon" href="favicon.png">
   <link rel="apple-touch-icon" href="apple-touch-icon.png">
-  <link rel="stylesheet" href="css/style.css?v=37">
+  <link rel="stylesheet" href="css/style.css?v=38">
 </head>
 <body class="admin">
   <div id="login" class="screen hidden">
@@ -49,6 +49,7 @@
         <button id="lockMoney" class="link small hidden" type="button">🔒 Ocultar importes</button>
         <div id="goneBar" class="alert only-boss hidden"></div>
         <div class="filters">
+          <button id="newClient" class="btn primary small" type="button">➕ Registrar cliente</button>
           <input id="search" class="search" placeholder="Buscar por nombre, teléfono, correo o actividad">
           <div class="chips" id="filterChips">
             <button class="chip active" data-f="">Todos</button>
@@ -329,6 +330,24 @@
     </form>
   </dialog>
 
+  <dialog id="newDlg">
+    <div class="dlg-body">
+      <button class="close" id="newClose" type="button">✕</button>
+      <h2>Registrar cliente</h2>
+      <form id="newForm" class="form" autocomplete="off">
+        <div class="row2">
+          <label>Nombre<input name="first" required maxlength="80"></label>
+          <label>Apellido<input name="last" required maxlength="80"></label>
+        </div>
+        <label>Teléfono<input type="tel" name="phone" required maxlength="30"></label>
+        <label>Correo<input type="email" name="email" maxlength="254" placeholder="Opcional"></label>
+        <p class="muted small" id="newHint"></p>
+        <div id="newErr" class="alert-item amber hidden"></div>
+        <button class="btn primary">Registrar</button>
+      </form>
+    </div>
+  </dialog>
+
   <dialog id="userDlg">
     <div class="dlg-body">
       <button class="close" id="closeDlg">✕</button>
@@ -415,7 +434,16 @@
       <h3 class="only-boss">Pagos</h3>
       <div id="uPayments" class="list only-boss"></div>
 
-      <button class="btn ghost small" id="msgUser">Enviarle un aviso</button>
+      <div class="row-btns wrap">
+        <button class="btn ghost small" id="msgUser">Enviarle un aviso</button>
+        <button class="btn ghost small" id="sendAccess" type="button">Enviarle el enlace de acceso</button>
+      </div>
+      <form id="mailForm" class="card form">
+        <h3>✉️ Sin correo</h3>
+        <p class="muted small">Este cliente no puede usar la app ni generar el QR. Añade su correo y le llegará el enlace para elegir contraseña.</p>
+        <label>Correo<input type="email" name="email" required maxlength="254"></label>
+        <button class="btn primary small">Guardar correo</button>
+      </form>
       <h3>Entradas (<span id="uCount"></span>)</h3>
       <div id="uEntries" class="list"></div>
       <h3>Clases reservadas</h3>
@@ -451,8 +479,8 @@
     function showErr(m) { var d = document.getElementById('jsErr') || document.body.appendChild(Object.assign(document.createElement('div'), { id: 'jsErr' }));
       d.textContent = 'Error: ' + m; }
   </script>
-  <div class="ver">v37</div>
+  <div class="ver">v38</div>
   <script src="vendor/supabase.js"></script>
-  <script type="module" src="js/admin.js?v=37"></script>
+  <script type="module" src="js/admin.js?v=38"></script>
 </body>
 </html>

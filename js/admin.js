@@ -1,7 +1,7 @@
-import { sb, $, esc, nl2br, fmtDate, fmtTime, fmtDateTime, MONTHS, toast, renderMonth, drawQR, testBases, watchUpdates } from './common.js?v=37';
-import { drawOffer, loadStaff, loadWatch, loginOf, STAFF_DOMAIN } from './puestos.js?v=37';
-import { showParq } from './parq.js?v=37';
-import { initGestion, loadGestion, errText } from './gestion.js?v=37';
+import { sb, $, esc, nl2br, fmtDate, fmtTime, fmtDateTime, MONTHS, toast, renderMonth, drawQR, testBases, watchUpdates } from './common.js?v=38';
+import { drawOffer, loadStaff, loadWatch, loginOf, STAFF_DOMAIN } from './puestos.js?v=38';
+import { showParq } from './parq.js?v=38';
+import { initGestion, loadGestion, errText } from './gestion.js?v=38';
 
 let users = [];
 let current = null;
@@ -224,7 +224,7 @@ function drawUsers() {
 async function openUser(id) {
   current = users.find(u => u.id === id);
   $('#uName').textContent = `${current.first_name} ${current.last_name}`;
-  $('#uContact').textContent = `${current.phone} · ${current.email} · alta ${fmtDate(current.created_at)}`;
+  $('#uContact').textContent = `${current.phone} · ${current.email || 'sin correo'} · alta ${fmtDate(current.created_at)}`;
   // Formularios con valores por defecto
   const pf = $('#payForm'), base = current.next_payment || todayStr();
   pf.amount.value = current.fee || '';
@@ -241,6 +241,9 @@ async function openUser(id) {
   askDelClient(false);
   $('#userDlg').dataset.client = current.id;
   if (isBoss) drawOffer(current);
+  $('#sendAccess').classList.toggle('hidden', !current.email);
+  $('#mailForm').classList.toggle('hidden', !!current.email);
+  $('#mailForm').reset();
   renderUserHead();
   $('#userDlg').showModal();
   loadUserDetail();
@@ -323,6 +326,72 @@ function bindDelEntry(root, onCancel, onDone) {
     });
   });
 }
+
+// ---------- Registrar un cliente a mano ----------
+const NEW_ERRORS = {
+  nombre_no_valido: 'Escribe el nombre y el apellido.', telefono_no_valido: 'Escribe un teléfono válido.',
+  correo_no_valido: 'Ese correo no es válido.', correo_usado: 'Ya hay una cuenta con ese correo.',
+  ya_tiene_correo: 'Este cliente ya tiene correo.',
+};
+// Correo con el enlace para elegir contraseña (el mismo que "He olvidado mi contraseña"); lleva a la app de cliente
+async function sendAccess(email) {
+  const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: new URL('./', location.href).href });
+  return !error;
+}
+function newHint() {
+  $('#newHint').textContent = $('#newForm').email.value.trim()
+    ? 'Le llegará un correo con el enlace para elegir su contraseña y entrar en la app.'
+    : 'Sin correo no podrá usar la app ni generar el QR para entrar. Puedes añadirlo después en su ficha.';
+}
+$('#newClient').onclick = () => {
+  $('#newForm').reset(); $('#newErr').classList.add('hidden'); newHint();
+  $('#newDlg').showModal(); $('#newForm').first.focus();
+};
+$('#newClose').onclick = () => $('#newDlg').close();
+$('#newForm').addEventListener('input', newHint);
+$('#newForm').onsubmit = async e => {
+  e.preventDefault();
+  const f = e.target, b = f.querySelector('button'), email = f.email.value.trim().toLowerCase();
+  b.disabled = true; b.textContent = 'Registrando…'; $('#newErr').classList.add('hidden');
+  try {
+    const { data, error } = await sb.rpc('admin_create_client', { p_first: f.first.value, p_last: f.last.value, p_phone: f.phone.value, p_email: email });
+    if (error || !data?.ok) {
+      $('#newErr').textContent = error?.message || NEW_ERRORS[data?.reason] || 'No se pudo registrar';
+      if (data?.id && users.some(u => u.id === data.id)) {
+        const o = document.createElement('button');
+        o.type = 'button'; o.className = 'link'; o.textContent = 'Abrir su ficha';
+        o.onclick = () => { $('#newDlg').close(); openUser(data.id); };
+        $('#newErr').append(' ', o);
+      }
+      return $('#newErr').classList.remove('hidden');
+    }
+    const sent = email && await sendAccess(email);
+    await loadUsers();
+    $('#newDlg').close();
+    // Se abre su ficha para registrar ya el pago y las sesiones
+    if (users.some(u => u.id === data.id)) openUser(data.id);
+    if (email && !sent) toast('Cliente registrado, pero el correo no salió. Pulsa «Enviarle el enlace de acceso» en un minuto.', false);
+    else toast(email ? '✓ Cliente registrado. Le llega el correo para entrar' : '✓ Cliente registrado');
+  } finally { b.disabled = false; b.textContent = 'Registrar'; }
+};
+$('#sendAccess').onclick = async e => {
+  const b = e.currentTarget; b.disabled = true;
+  const ok = await sendAccess(current.email);
+  b.disabled = false;
+  toast(ok ? `✓ Enlace enviado a ${current.email}` : 'No se pudo enviar. Espera un minuto y vuelve a intentarlo.', ok);
+};
+$('#mailForm').onsubmit = async e => {
+  e.preventDefault();
+  const f = e.target, b = f.querySelector('button'), id = current.id, email = f.email.value.trim().toLowerCase();
+  b.disabled = true;
+  const { data, error } = await sb.rpc('admin_add_client_email', { p_user: id, p_email: email });
+  if (error || !data?.ok) { b.disabled = false; return toast(error?.message || NEW_ERRORS[data?.reason] || 'No se pudo guardar', false); }
+  const sent = await sendAccess(email);
+  b.disabled = false;
+  await loadUsers();
+  $('#userDlg').close(); openUser(id);
+  toast(sent ? '✓ Correo guardado. Le llega el enlace para entrar' : 'Correo guardado, pero el enlace no salió. Pulsa «Enviarle el enlace de acceso» en un minuto.', sent);
+};
 
 // Borrar cliente (sus pagos se conservan)
 function askDelClient(on) {

@@ -1,4 +1,4 @@
-import { SUPABASE_URL, SUPABASE_ANON_KEY, SUPABASE_FALLBACKS } from './config.js?v=37';
+import { SUPABASE_URL, SUPABASE_ANON_KEY, SUPABASE_FALLBACKS } from './config.js?v=38';
 import qrcode from '../vendor/qrcode.mjs';
 
 // ---------- Conexión con reserva ----------
@@ -53,6 +53,8 @@ export async function testBases() {
   }));
 }
 
+// Datos del enlace del correo (se leen antes de que Supabase los quite de la dirección)
+export const linkAuth = new URLSearchParams(location.hash.slice(1));
 export const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, { global: { fetch: fetchWithFallback } });
 
 // ---------- QR ----------

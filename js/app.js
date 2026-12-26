@@ -1,5 +1,5 @@
-import { sb, $, esc, nl2br, fmtDate, fmtTime, fmtDateTime, MONTHS, REASONS, toast, drawQR, qrSig, connection, watchUpdates } from './common.js?v=37';
-import { bindParq, initParq, clearParq } from './parq.js?v=37';
+import { sb, $, esc, nl2br, fmtDate, fmtTime, fmtDateTime, MONTHS, REASONS, toast, drawQR, qrSig, connection, watchUpdates, linkAuth } from './common.js?v=38';
+import { bindParq, initParq, clearParq } from './parq.js?v=38';
 
 let me = null;          // perfil
 let calY, calM, selDay; // calendario
@@ -67,6 +67,11 @@ $('#registerForm').onsubmit = async e => {
       : /password/i.test(error.message) ? 'La contraseña tiene que tener al menos 6 caracteres.' : esc(error.message);
     authMsg(m); $('#authMsg').scrollIntoView({ behavior: 'smooth', block: 'center' }); return;
   }
+  // Supabase no da error si el correo ya tiene cuenta: devuelve un usuario sin identidades y no envía nada
+  if (data.user && !data.user.identities?.length) {
+    authMsg('Ese correo ya tiene cuenta (puede que la creara recepción). Ve a <b>Entrar</b>, escribe tu correo y pulsa "He olvidado mi contraseña" para elegir la tuya.');
+    $('#authMsg').scrollIntoView({ behavior: 'smooth', block: 'center' }); return;
+  }
   if (!data.session) showSignupDone(f.get('email').trim());
 };
 
@@ -119,10 +124,25 @@ $('#delForm').onsubmit = async e => {
 };
 
 // (no se llama a Supabase dentro del callback directamente: setTimeout evita bloqueos)
+// Con el enlace de la contraseña no se abre la app hasta que la elige: si no, la app taparía el formulario
+let recovering = linkAuth.get('type') === 'recovery', askingPw = false;
 sb.auth.onAuthStateChange((event, session) => setTimeout(async () => {
-  if (event === 'PASSWORD_RECOVERY') {
-    const pw = await askNewPassword();
-    if (pw) { const { error } = await sb.auth.updateUser({ password: pw }); toast(error ? error.message : 'Contraseña cambiada', !error); }
+  if (event === 'PASSWORD_RECOVERY') recovering = true;
+  if (recovering && session) {
+    if (askingPw) return;
+    askingPw = true;
+    for (let done = false; !done;) {
+      const { error } = await sb.auth.updateUser({ password: await askNewPassword() });
+      done = !error;
+      toast(error ? (/different/i.test(error.message) ? 'Elige una contraseña distinta de la anterior.' : 'No se pudo guardar. Prueba con otra contraseña de al menos 6 caracteres.') : 'Contraseña guardada', !error);
+    }
+    recovering = askingPw = false;
+    ['#loginForm', '.tabs-inline'].forEach(q => $(q).classList.remove('hidden')); $('#authMsg').classList.add('hidden');
+    return start();
+  }
+  if (event === 'INITIAL_SESSION' && !session && (recovering || linkAuth.get('error_code'))) {
+    recovering = false; showAuth();
+    return authMsg('El enlace ha caducado o ya se ha usado. Escribe tu correo arriba y pulsa "He olvidado mi contraseña" para recibir otro.');
   }
   if (event === 'TOKEN_REFRESHED' || event === 'USER_UPDATED') return;
   if (session || event === 'INITIAL_SESSION') start(); else showAuth();
@@ -130,7 +150,8 @@ sb.auth.onAuthStateChange((event, session) => setTimeout(async () => {
 
 function askNewPassword() {
   return new Promise(res => {
-    authMsg(`<form id="pwForm" class="form"><label>Nueva contraseña<input type="password" minlength="6" required></label><button class="btn primary">Guardar</button></form>`);
+    ['#loginForm', '#registerForm', '.tabs-inline'].forEach(q => $(q).classList.add('hidden'));
+    authMsg(`<form id="pwForm" class="form"><h3>Elige tu contraseña</h3><label>Nueva contraseña<input type="password" minlength="6" required autocomplete="new-password"></label><button class="btn primary">Guardar</button></form>`);
     $('#auth').classList.remove('hidden');
     $('#pwForm').onsubmit = e => { e.preventDefault(); res(e.target.querySelector('input').value); };
   });
