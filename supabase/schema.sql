@@ -70,7 +70,7 @@ begin
     coalesce(new.raw_user_meta_data->>'first_name', ''),
     coalesce(new.raw_user_meta_data->>'last_name', ''),
     coalesce(new.raw_user_meta_data->>'phone', ''),
-    coalesce(new.email, '')
+    case when new.email like '%@cliente.invalid' then '' else coalesce(new.email, '') end -- alta manual sin correo
   );
   return new;
 end $$;
@@ -380,9 +380,14 @@ alter table public.bookings enable row level security;
 drop policy if exists "reservas propias o admin" on public.bookings;
 create policy "reservas propias o admin" on public.bookings
   for select using (auth.uid() = user_id or public.is_admin());
+-- El cliente puede cancelar hasta 2 horas antes de que empiece la clase; el jefe, siempre
 drop policy if exists "cancelar reserva propia" on public.bookings;
 create policy "cancelar reserva propia" on public.bookings
-  for delete using (auth.uid() = user_id or public.is_admin());
+  for delete using (
+    public.is_admin()
+    or (auth.uid() = user_id
+        and exists (select 1 from public.classes c
+                    where c.id = class_id and c.starts_at >= now() + interval '2 hours')));
 
 -- Clases de un rango de fechas con plazas ocupadas y si estoy apuntado
 create or replace function public.get_classes(p_from timestamptz, p_to timestamptz)
@@ -1171,7 +1176,9 @@ create or replace function public.audit_profiles()
 returns trigger language plpgsql security definer set search_path = public as $$
 declare v_detail text;
 begin
-  if tg_op = 'INSERT' then
+  if tg_op = 'INSERT' and auth.uid() <> new.id then
+    perform audit('clientes', 'Dio de alta a un cliente', coalesce(nullif(new.email, ''), 'sin correo') || ' · ' || new.phone, trim(new.first_name || ' ' || new.last_name));
+  elsif tg_op = 'INSERT' then
     -- Alta de un cliente: un fallo aquí nunca debe impedir el registro
     begin
       insert into audit_log (actor, actor_name, actor_role, kind, action, client_name)
@@ -1601,6 +1608,77 @@ revoke all on function public.protect_invoiced_payment(), public.audit_expenses(
   public.invoice_label(public.global_invoices) from public, anon, authenticated;
 revoke all on function public.create_global_invoice(date, date, date), public.delete_last_global_invoice(bigint) from public, anon;
 grant execute on function public.create_global_invoice(date, date, date), public.delete_last_global_invoice(bigint) to authenticated;
+
+-- =====================================================================
+-- Alta manual: el jefe o un puesto registra a un cliente desde el panel
+-- =====================================================================
+-- El cliente queda con cuenta y sin contraseña conocida: la elige él con el enlace que le llega por correo.
+-- Sin correo, la cuenta lleva una dirección interna (@cliente.invalid) y su ficha queda con el correo vacío.
+create or replace function public.admin_create_client(p_first text, p_last text, p_phone text, p_email text default '')
+returns json language plpgsql security definer set search_path = public, extensions as $$
+declare v_id uuid := gen_random_uuid(); v_first text := trim(coalesce(p_first, '')); v_last text := trim(coalesce(p_last, ''));
+        v_phone text := trim(coalesce(p_phone, '')); v_mail text := lower(trim(coalesce(p_email, ''))); v_login text;
+begin
+  if not can_manage() then raise exception 'sin_permiso'; end if;
+  if v_first = '' or v_last = '' or length(v_first) > 80 or length(v_last) > 80 then return json_build_object('ok', false, 'reason', 'nombre_no_valido'); end if;
+  if v_phone = '' or length(v_phone) > 30 then return json_build_object('ok', false, 'reason', 'telefono_no_valido'); end if;
+  if v_mail <> '' and not client_email_ok(v_mail) then return json_build_object('ok', false, 'reason', 'correo_no_valido'); end if;
+  if v_mail <> '' and exists (select 1 from auth.users where lower(email) = v_mail) then
+    return json_build_object('ok', false, 'reason', 'correo_usado', 'id', (select p.id from profiles p join auth.users u on u.id = p.id where lower(u.email) = v_mail limit 1));
+  end if;
+  v_login := coalesce(nullif(v_mail, ''), v_id || '@cliente.invalid');
+  -- El perfil lo crea el mismo disparador que en el registro normal (handle_new_user)
+  insert into auth.users (instance_id, id, aud, role, email, encrypted_password, email_confirmed_at, raw_app_meta_data, raw_user_meta_data,
+    created_at, updated_at, confirmation_token, recovery_token, email_change_token_new, email_change)
+  values ('00000000-0000-0000-0000-000000000000', v_id, 'authenticated', 'authenticated', v_login,
+    crypt(encode(gen_random_bytes(32), 'hex'), gen_salt('bf', 10)), now(), '{"provider":"email","providers":["email"]}',
+    jsonb_build_object('first_name', v_first, 'last_name', v_last, 'phone', v_phone), now(), now(), '', '', '', '');
+  insert into auth.identities (provider_id, user_id, identity_data, provider, last_sign_in_at, created_at, updated_at)
+  values (v_id::text, v_id, jsonb_build_object('sub', v_id::text, 'email', v_login, 'email_verified', true, 'phone_verified', false), 'email', null, now(), now());
+  if v_mail <> '' then perform send_client_welcome(v_id); end if;
+  return json_build_object('ok', true, 'id', v_id);
+exception when unique_violation then
+  return json_build_object('ok', false, 'reason', 'correo_usado');
+end $$;
+
+-- Añade el correo a un cliente que se dio de alta sin él (no sirve para cambiar uno que ya existe)
+create or replace function public.admin_add_client_email(p_user uuid, p_email text)
+returns json language plpgsql security definer set search_path = public as $$
+declare v_mail text := lower(trim(coalesce(p_email, '')));
+begin
+  if not can_manage() then raise exception 'sin_permiso'; end if;
+  if not client_email_ok(v_mail) then return json_build_object('ok', false, 'reason', 'correo_no_valido'); end if;
+  if exists (select 1 from auth.users where lower(email) = v_mail) then return json_build_object('ok', false, 'reason', 'correo_usado'); end if;
+  update auth.users set email = v_mail, updated_at = now() where id = p_user and email like '%@cliente.invalid';
+  if not found then return json_build_object('ok', false, 'reason', 'ya_tiene_correo'); end if;
+  update auth.identities set identity_data = identity_data || jsonb_build_object('email', v_mail), updated_at = now()
+  where user_id = p_user and provider = 'email';
+  update profiles set email = v_mail where id = p_user;
+  perform send_client_welcome(p_user);
+  return json_build_object('ok', true);
+exception when unique_violation then
+  return json_build_object('ok', false, 'reason', 'correo_usado');
+end $$;
+
+create or replace function public.client_email_ok(p_mail text)
+returns boolean language sql immutable set search_path = public as $$
+  select length(p_mail) <= 254 and p_mail ~ '^[^@[:space:]<>"]+@[^@[:space:]<>"]+[.][a-z0-9-]{2,}$' and p_mail !~ '[.]invalid$';
+$$;
+
+-- Correo de bienvenida. El enlace para la contraseña va en otro correo, que envía Supabase
+create or replace function public.send_client_welcome(p_user uuid)
+returns void language plpgsql security definer set search_path = public as $$
+declare p profiles%rowtype;
+begin
+  select * into p from profiles where id = p_user;
+  perform send_email(p.email, trim(p.first_name || ' ' || p.last_name), '¡Bienvenido a GymReto!',
+    'Hola, ' || p.first_name || ':' || E'\nEn recepción te hemos creado tu cuenta de GymReto. Con ella ves tus sesiones, reservas clases y generas el QR para entrar.' ||
+    E'\n\nTe llega otro correo con un enlace para elegir tu contraseña. Si ha caducado, abre la app, escribe este correo y pulsa "He olvidado mi contraseña".');
+end $$;
+
+revoke all on function public.client_email_ok(text), public.send_client_welcome(uuid) from public, anon, authenticated;
+revoke all on function public.admin_create_client(text, text, text, text), public.admin_add_client_email(uuid, text) from public, anon;
+grant execute on function public.admin_create_client(text, text, text, text), public.admin_add_client_email(uuid, text) to authenticated;
 
 -- =====================================================================
 -- Notificaciones en el móvil (Web Push): llegan aunque la app esté cerrada

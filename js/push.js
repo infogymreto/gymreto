@@ -1,5 +1,5 @@
 // Notificaciones en el móvil (llegan aunque la app esté cerrada)
-import { sb, $, toast } from './common.js?v=36';
+import { sb, $, toast } from './common.js?v=39';
 
 const supported = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
 const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;

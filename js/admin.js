@@ -1,7 +1,7 @@
-import { sb, $, esc, nl2br, fmtDate, fmtTime, fmtDateTime, MONTHS, toast, renderMonth, drawQR, testBases, watchUpdates } from './common.js?v=36';
-import { drawOffer, loadStaff, loadWatch, loginOf, STAFF_DOMAIN } from './puestos.js?v=36';
-import { showParq } from './parq.js?v=36';
-import { initGestion, loadGestion, errText } from './gestion.js?v=36';
+import { sb, $, esc, nl2br, fmtDate, fmtTime, fmtDateTime, MONTHS, toast, renderMonth, drawQR, testBases, watchUpdates } from './common.js?v=39';
+import { drawOffer, loadStaff, loadWatch, loginOf, STAFF_DOMAIN } from './puestos.js?v=39';
+import { showParq } from './parq.js?v=39';
+import { initGestion, loadGestion, errText } from './gestion.js?v=39';
 
 let users = [];
 let current = null;
@@ -224,7 +224,7 @@ function drawUsers() {
 async function openUser(id) {
   current = users.find(u => u.id === id);
   $('#uName').textContent = `${current.first_name} ${current.last_name}`;
-  $('#uContact').textContent = `${current.phone} · ${current.email} · alta ${fmtDate(current.created_at)}`;
+  $('#uContact').textContent = `${current.phone} · ${current.email || 'sin correo'} · alta ${fmtDate(current.created_at)}`;
   // Formularios con valores por defecto
   const pf = $('#payForm'), base = current.next_payment || todayStr();
   pf.amount.value = current.fee || '';
@@ -235,11 +235,15 @@ async function openUser(id) {
   const af = $('#addForm'); af.from.value = todayStr(); af.dur.value = 'm1'; af.to.value = '';
   const mf = $('#memberForm');
   for (const k of ['activity', 'fee', 'notes']) mf[k].value = current[k] ?? '';
+  $('#subForm').n.value = 1;
   payHint(); addHint();
   $('#delClientBox').classList.toggle('hidden', current.is_admin); // el jefe no se puede borrar
   askDelClient(false);
   $('#userDlg').dataset.client = current.id;
   if (isBoss) drawOffer(current);
+  $('#sendAccess').classList.toggle('hidden', !current.email);
+  $('#mailForm').classList.toggle('hidden', !!current.email);
+  $('#mailForm').reset();
   renderUserHead();
   $('#userDlg').showModal();
   loadUserDetail();
@@ -298,11 +302,19 @@ async function loadUserDetail() {
   $('#uCount').textContent = ent?.length || 0;
   $('#uEntries').innerHTML = (ent || []).map(x => `<div class="item"><div><span>${fmtDateTime(x.created_at)}</span> <span class="muted small">${esc(x.door)}</span></div>
     <div class="row-btns wrap"><button class="btn small danger" data-delentry="${x.id}">Borrar</button></div></div>`).join('') || '<p class="muted">Todavía no ha entrado.</p>';
-  $('#uEntries').querySelectorAll('[data-delentry]').forEach(b => b.onclick = () => {
+  bindDelEntry($('#uEntries'), loadUserDetail, refreshCurrent);
+  const b = (bk || []).map(x => x.classes).filter(Boolean).sort((a, c) => new Date(c.starts_at) - new Date(a.starts_at));
+  $('#uBookings').innerHTML = b.map(c => `<div class="item"><b>${esc(c.title)}</b><span class="muted small">${fmtDateTime(c.starts_at)}</span></div>`).join('') || '<p class="muted">Ninguna.</p>';
+}
+$('#closeDlg').onclick = () => $('#userDlg').close();
+
+// Botón "Borrar" de cada entrada (en la ficha y en Puerta): pregunta si se devuelve la sesión
+function bindDelEntry(root, onCancel, onDone) {
+  root.querySelectorAll('[data-delentry]').forEach(b => b.onclick = () => {
     const box = b.parentElement, entry = +b.dataset.delentry;
     box.innerHTML = `<button class="btn small danger" data-r="1">Borrar y devolver sesión</button>
       <button class="btn small danger" data-r="">Solo borrar</button><button class="btn small ghost" data-no>Cancelar</button>`;
-    box.querySelector('[data-no]').onclick = loadUserDetail;
+    box.querySelector('[data-no]').onclick = onCancel;
     box.querySelectorAll('[data-r]').forEach(x => x.onclick = async () => {
       box.querySelectorAll('button').forEach(y => { y.disabled = true; });
       const refund = !!x.dataset.r;
@@ -310,13 +322,76 @@ async function loadUserDetail() {
       if (error || !data?.ok) toast(error?.message || 'Esa entrada ya no existe', false);
       else if (refund && !data.refunded) toast('Entrada borrada, pero no hay ningún bono al que devolver la sesión', false);
       else toast(refund ? 'Entrada borrada y sesión devuelta' : 'Entrada borrada');
-      refreshCurrent();
+      onDone();
     });
   });
-  const b = (bk || []).map(x => x.classes).filter(Boolean).sort((a, c) => new Date(c.starts_at) - new Date(a.starts_at));
-  $('#uBookings').innerHTML = b.map(c => `<div class="item"><b>${esc(c.title)}</b><span class="muted small">${fmtDateTime(c.starts_at)}</span></div>`).join('') || '<p class="muted">Ninguna.</p>';
 }
-$('#closeDlg').onclick = () => $('#userDlg').close();
+
+// ---------- Registrar un cliente a mano ----------
+const NEW_ERRORS = {
+  nombre_no_valido: 'Escribe el nombre y el apellido.', telefono_no_valido: 'Escribe un teléfono válido.',
+  correo_no_valido: 'Ese correo no es válido.', correo_usado: 'Ya hay una cuenta con ese correo.',
+  ya_tiene_correo: 'Este cliente ya tiene correo.',
+};
+// Correo con el enlace para elegir contraseña (el mismo que "He olvidado mi contraseña"); lleva a la app de cliente
+async function sendAccess(email) {
+  const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: new URL('./', location.href).href });
+  return !error;
+}
+function newHint() {
+  $('#newHint').textContent = $('#newForm').email.value.trim()
+    ? 'Le llegará un correo con el enlace para elegir su contraseña y entrar en la app.'
+    : 'Sin correo no podrá usar la app ni generar el QR para entrar. Puedes añadirlo después en su ficha.';
+}
+$('#newClient').onclick = () => {
+  $('#newForm').reset(); $('#newErr').classList.add('hidden'); newHint();
+  $('#newDlg').showModal(); $('#newForm').first.focus();
+};
+$('#newClose').onclick = () => $('#newDlg').close();
+$('#newForm').addEventListener('input', newHint);
+$('#newForm').onsubmit = async e => {
+  e.preventDefault();
+  const f = e.target, b = f.querySelector('button'), email = f.email.value.trim().toLowerCase();
+  b.disabled = true; b.textContent = 'Registrando…'; $('#newErr').classList.add('hidden');
+  try {
+    const { data, error } = await sb.rpc('admin_create_client', { p_first: f.first.value, p_last: f.last.value, p_phone: f.phone.value, p_email: email });
+    if (error || !data?.ok) {
+      $('#newErr').textContent = error?.message || NEW_ERRORS[data?.reason] || 'No se pudo registrar';
+      if (data?.id && users.some(u => u.id === data.id)) {
+        const o = document.createElement('button');
+        o.type = 'button'; o.className = 'link'; o.textContent = 'Abrir su ficha';
+        o.onclick = () => { $('#newDlg').close(); openUser(data.id); };
+        $('#newErr').append(' ', o);
+      }
+      return $('#newErr').classList.remove('hidden');
+    }
+    const sent = email && await sendAccess(email);
+    await loadUsers();
+    $('#newDlg').close();
+    // Se abre su ficha para registrar ya el pago y las sesiones
+    if (users.some(u => u.id === data.id)) openUser(data.id);
+    if (email && !sent) toast('Cliente registrado, pero el correo no salió. Pulsa «Enviarle el enlace de acceso» en un minuto.', false);
+    else toast(email ? '✓ Cliente registrado. Le llega el correo para entrar' : '✓ Cliente registrado');
+  } finally { b.disabled = false; b.textContent = 'Registrar'; }
+};
+$('#sendAccess').onclick = async e => {
+  const b = e.currentTarget; b.disabled = true;
+  const ok = await sendAccess(current.email);
+  b.disabled = false;
+  toast(ok ? `✓ Enlace enviado a ${current.email}` : 'No se pudo enviar. Espera un minuto y vuelve a intentarlo.', ok);
+};
+$('#mailForm').onsubmit = async e => {
+  e.preventDefault();
+  const f = e.target, b = f.querySelector('button'), id = current.id, email = f.email.value.trim().toLowerCase();
+  b.disabled = true;
+  const { data, error } = await sb.rpc('admin_add_client_email', { p_user: id, p_email: email });
+  if (error || !data?.ok) { b.disabled = false; return toast(error?.message || NEW_ERRORS[data?.reason] || 'No se pudo guardar', false); }
+  const sent = await sendAccess(email);
+  b.disabled = false;
+  await loadUsers();
+  $('#userDlg').close(); openUser(id);
+  toast(sent ? '✓ Correo guardado. Le llega el enlace para entrar' : 'Correo guardado, pero el enlace no salió. Pulsa «Enviarle el enlace de acceso» en un minuto.', sent);
+};
 
 // Borrar cliente (sus pagos se conservan)
 function askDelClient(on) {
@@ -393,6 +468,30 @@ $('#addForm').onsubmit = e => {
     const { error } = await sb.rpc('add_sessions', { p_user: current.id, p_amount: n, p_from: f.from.value, p_to: to });
     return error && (error.message.includes('fechas') ? 'La fecha final es anterior a la inicial' : error.message);
   }, `+${n} sesiones añadidas`);
+};
+
+// Quitar sesiones: se descuentan de los bonos activos, primero del que caduca antes
+$('#subForm').onsubmit = e => {
+  e.preventDefault();
+  const n = parseInt(e.target.n.value, 10);
+  if (!n || n <= 0) return toast('Escribe cuántas sesiones quieres quitar', false);
+  saving(e.target, async () => {
+    const t = todayStr();
+    const { data: packs, error } = await sb.from('session_packs').select('id, remaining').eq('user_id', current.id)
+      .gt('remaining', 0).lte('starts_on', t).gte('expires_on', t).order('expires_on').order('id');
+    if (error) return error.message;
+    const total = packs.reduce((a, p) => a + p.remaining, 0);
+    if (n > total) return `Solo tiene ${total} ${total === 1 ? 'sesión' : 'sesiones'} disponibles`;
+    let left = n;
+    for (const p of packs) {
+      if (!left) break;
+      const k = Math.min(left, p.remaining);
+      // Solo se cambia si nadie la ha usado mientras tanto (por ejemplo, entrando por la puerta)
+      const { data: ok, error } = await sb.from('session_packs').update({ remaining: p.remaining - k }).eq('id', p.id).eq('remaining', p.remaining).select('id');
+      if (error || !ok.length) { refreshCurrent(); return `Se han quitado ${n - left} de ${n}. Revisa las sesiones y vuelve a intentarlo`; }
+      left -= k;
+    }
+  }, n === 1 ? '1 sesión quitada' : `${n} sesiones quitadas`);
 };
 
 // Datos de la cuota
@@ -772,8 +871,11 @@ async function loadDoor() {
   });
   $('#appUrl').href = appUrl; $('#appUrl').textContent = appUrl;
   drawQR($('#appQr'), appUrl, 220);
-  const { data: ent } = await sb.from('entries').select('created_at, door, profiles(first_name,last_name)').order('created_at', { ascending: false }).limit(30);
-  $('#lastEntries').innerHTML = (ent || []).map(x => `<div class="item"><b>${esc(x.profiles?.first_name)} ${esc(x.profiles?.last_name)}</b><span class="muted small">${fmtDateTime(x.created_at)} · ${esc(x.door)}</span></div>`).join('') || '<p class="muted">Sin entradas.</p>';
+  const { data: ent } = await sb.from('entries').select('id, created_at, door, profiles(first_name,last_name)').order('created_at', { ascending: false }).limit(30);
+  $('#lastEntries').innerHTML = (ent || []).map(x => `<div class="item"><div><b>${esc(x.profiles?.first_name)} ${esc(x.profiles?.last_name)}</b>
+    <div class="muted small">${fmtDateTime(x.created_at)} · ${esc(x.door)}</div></div>
+    <div class="row-btns wrap"><button class="btn small danger" data-delentry="${x.id}">Borrar</button></div></div>`).join('') || '<p class="muted">Sin entradas.</p>';
+  bindDelEntry($('#lastEntries'), loadDoor, loadDoor);
 }
 $('#doorForm').onsubmit = async e => {
   e.preventDefault();

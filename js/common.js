@@ -1,4 +1,4 @@
-import { SUPABASE_URL, SUPABASE_ANON_KEY, SUPABASE_FALLBACKS } from './config.js?v=36';
+import { SUPABASE_URL, SUPABASE_ANON_KEY, SUPABASE_FALLBACKS } from './config.js?v=39';
 import qrcode from '../vendor/qrcode.mjs';
 
 // ---------- Conexión con reserva ----------
@@ -53,6 +53,8 @@ export async function testBases() {
   }));
 }
 
+// Datos del enlace del correo (se leen antes de que Supabase los quite de la dirección)
+export const linkAuth = new URLSearchParams(location.hash.slice(1));
 export const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, { global: { fetch: fetchWithFallback } });
 
 // ---------- QR ----------
@@ -111,6 +113,7 @@ export const REASONS = {
   max_reservas: 'Ya tienes tantas reservas como sesiones. Cuando uses alguna podrás reservar más.',
   completa: 'La clase está completa.',
   ya_empezo: 'La clase ya ha empezado.',
+  tarde_cancelar: 'Solo se puede cancelar hasta 2 horas antes de la clase.',
   no_existe: 'La clase ya no existe.',
   qr_no_valido: 'QR no válido',
   qr_ya_usado: 'Este QR ya se ha usado',
