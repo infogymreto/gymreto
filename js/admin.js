@@ -1,7 +1,7 @@
-import { sb, $, esc, nl2br, fmtDate, fmtTime, fmtDateTime, MONTHS, toast, renderMonth, drawQR, testBases, watchUpdates } from './common.js?v=38';
-import { drawOffer, loadStaff, loadWatch, loginOf, STAFF_DOMAIN } from './puestos.js?v=38';
-import { showParq } from './parq.js?v=38';
-import { initGestion, loadGestion, errText } from './gestion.js?v=38';
+import { sb, $, esc, nl2br, fmtDate, fmtTime, fmtDateTime, MONTHS, toast, renderMonth, drawQR, testBases, watchUpdates } from './common.js?v=39';
+import { drawOffer, loadStaff, loadWatch, loginOf, STAFF_DOMAIN } from './puestos.js?v=39';
+import { showParq } from './parq.js?v=39';
+import { initGestion, loadGestion, errText } from './gestion.js?v=39';
 
 let users = [];
 let current = null;

@@ -1,5 +1,6 @@
-import { sb, $, esc, nl2br, fmtDate, fmtTime, fmtDateTime, MONTHS, REASONS, toast, drawQR, qrSig, connection, watchUpdates, linkAuth } from './common.js?v=38';
-import { bindParq, initParq, clearParq } from './parq.js?v=38';
+import { sb, $, esc, nl2br, fmtDate, fmtTime, fmtDateTime, MONTHS, REASONS, toast, drawQR, qrSig, connection, watchUpdates, linkAuth } from './common.js?v=39';
+import { bindParq, initParq, clearParq } from './parq.js?v=39';
+import { initPush, stopPush } from './push.js?v=39';
 
 let me = null;          // perfil
 let calY, calM, selDay; // calendario
@@ -102,7 +103,7 @@ $('#forgot').onclick = async () => {
   authMsg('Si el correo existe, te hemos enviado un enlace para cambiar la contraseña.');
 };
 
-$('#logout').onclick = () => sb.auth.signOut();
+$('#logout').onclick = async () => { await stopPush(); sb.auth.signOut(); };
 bindParq();
 
 // ---------------- Borrar mi cuenta ----------------
@@ -118,6 +119,7 @@ $('#delForm').onsubmit = async e => {
   // Borra también lo que quedaba guardado en el móvil
   ['gr_me', 'gr_status_' + me.id, 'gr_secret_' + me.id].forEach(k => localStorage.removeItem(k));
   $('#delDlg').close();
+  await stopPush();
   await sb.auth.signOut({ scope: 'local' }).catch(() => {});
   showAuth();
   authMsg('Tu cuenta se ha borrado. ¡Gracias por entrenar con nosotros!');
@@ -209,6 +211,7 @@ async function start() {
   $('#delAccount').classList.toggle('hidden', me.is_admin);
   loadHome();
   initParq(me);
+  initPush();
   const now = new Date(); calY = now.getFullYear(); calM = now.getMonth(); selDay = null;
 }
 
