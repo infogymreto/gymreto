@@ -1,7 +1,7 @@
-import { sb, $, esc, nl2br, fmtDate, fmtTime, fmtDateTime, MONTHS, toast, renderMonth, drawQR, testBases, watchUpdates } from './common.js?v=35';
-import { drawOffer, loadStaff, loadWatch, loginOf, STAFF_DOMAIN } from './puestos.js?v=35';
-import { showParq } from './parq.js?v=35';
-import { initGestion, loadGestion, errText } from './gestion.js?v=35';
+import { sb, $, esc, nl2br, fmtDate, fmtTime, fmtDateTime, MONTHS, toast, renderMonth, drawQR, testBases, watchUpdates } from './common.js?v=36';
+import { drawOffer, loadStaff, loadWatch, loginOf, STAFF_DOMAIN } from './puestos.js?v=36';
+import { showParq } from './parq.js?v=36';
+import { initGestion, loadGestion, errText } from './gestion.js?v=36';
 
 let users = [];
 let current = null;
@@ -235,6 +235,7 @@ async function openUser(id) {
   const af = $('#addForm'); af.from.value = todayStr(); af.dur.value = 'm1'; af.to.value = '';
   const mf = $('#memberForm');
   for (const k of ['activity', 'fee', 'notes']) mf[k].value = current[k] ?? '';
+  $('#subForm').n.value = 1;
   payHint(); addHint();
   $('#delClientBox').classList.toggle('hidden', current.is_admin); // el jefe no se puede borrar
   askDelClient(false);
@@ -298,11 +299,19 @@ async function loadUserDetail() {
   $('#uCount').textContent = ent?.length || 0;
   $('#uEntries').innerHTML = (ent || []).map(x => `<div class="item"><div><span>${fmtDateTime(x.created_at)}</span> <span class="muted small">${esc(x.door)}</span></div>
     <div class="row-btns wrap"><button class="btn small danger" data-delentry="${x.id}">Borrar</button></div></div>`).join('') || '<p class="muted">Todavía no ha entrado.</p>';
-  $('#uEntries').querySelectorAll('[data-delentry]').forEach(b => b.onclick = () => {
+  bindDelEntry($('#uEntries'), loadUserDetail, refreshCurrent);
+  const b = (bk || []).map(x => x.classes).filter(Boolean).sort((a, c) => new Date(c.starts_at) - new Date(a.starts_at));
+  $('#uBookings').innerHTML = b.map(c => `<div class="item"><b>${esc(c.title)}</b><span class="muted small">${fmtDateTime(c.starts_at)}</span></div>`).join('') || '<p class="muted">Ninguna.</p>';
+}
+$('#closeDlg').onclick = () => $('#userDlg').close();
+
+// Botón "Borrar" de cada entrada (en la ficha y en Puerta): pregunta si se devuelve la sesión
+function bindDelEntry(root, onCancel, onDone) {
+  root.querySelectorAll('[data-delentry]').forEach(b => b.onclick = () => {
     const box = b.parentElement, entry = +b.dataset.delentry;
     box.innerHTML = `<button class="btn small danger" data-r="1">Borrar y devolver sesión</button>
       <button class="btn small danger" data-r="">Solo borrar</button><button class="btn small ghost" data-no>Cancelar</button>`;
-    box.querySelector('[data-no]').onclick = loadUserDetail;
+    box.querySelector('[data-no]').onclick = onCancel;
     box.querySelectorAll('[data-r]').forEach(x => x.onclick = async () => {
       box.querySelectorAll('button').forEach(y => { y.disabled = true; });
       const refund = !!x.dataset.r;
@@ -310,13 +319,10 @@ async function loadUserDetail() {
       if (error || !data?.ok) toast(error?.message || 'Esa entrada ya no existe', false);
       else if (refund && !data.refunded) toast('Entrada borrada, pero no hay ningún bono al que devolver la sesión', false);
       else toast(refund ? 'Entrada borrada y sesión devuelta' : 'Entrada borrada');
-      refreshCurrent();
+      onDone();
     });
   });
-  const b = (bk || []).map(x => x.classes).filter(Boolean).sort((a, c) => new Date(c.starts_at) - new Date(a.starts_at));
-  $('#uBookings').innerHTML = b.map(c => `<div class="item"><b>${esc(c.title)}</b><span class="muted small">${fmtDateTime(c.starts_at)}</span></div>`).join('') || '<p class="muted">Ninguna.</p>';
 }
-$('#closeDlg').onclick = () => $('#userDlg').close();
 
 // Borrar cliente (sus pagos se conservan)
 function askDelClient(on) {
@@ -393,6 +399,30 @@ $('#addForm').onsubmit = e => {
     const { error } = await sb.rpc('add_sessions', { p_user: current.id, p_amount: n, p_from: f.from.value, p_to: to });
     return error && (error.message.includes('fechas') ? 'La fecha final es anterior a la inicial' : error.message);
   }, `+${n} sesiones añadidas`);
+};
+
+// Quitar sesiones: se descuentan de los bonos activos, primero del que caduca antes
+$('#subForm').onsubmit = e => {
+  e.preventDefault();
+  const n = parseInt(e.target.n.value, 10);
+  if (!n || n <= 0) return toast('Escribe cuántas sesiones quieres quitar', false);
+  saving(e.target, async () => {
+    const t = todayStr();
+    const { data: packs, error } = await sb.from('session_packs').select('id, remaining').eq('user_id', current.id)
+      .gt('remaining', 0).lte('starts_on', t).gte('expires_on', t).order('expires_on').order('id');
+    if (error) return error.message;
+    const total = packs.reduce((a, p) => a + p.remaining, 0);
+    if (n > total) return `Solo tiene ${total} ${total === 1 ? 'sesión' : 'sesiones'} disponibles`;
+    let left = n;
+    for (const p of packs) {
+      if (!left) break;
+      const k = Math.min(left, p.remaining);
+      // Solo se cambia si nadie la ha usado mientras tanto (por ejemplo, entrando por la puerta)
+      const { data: ok, error } = await sb.from('session_packs').update({ remaining: p.remaining - k }).eq('id', p.id).eq('remaining', p.remaining).select('id');
+      if (error || !ok.length) { refreshCurrent(); return `Se han quitado ${n - left} de ${n}. Revisa las sesiones y vuelve a intentarlo`; }
+      left -= k;
+    }
+  }, n === 1 ? '1 sesión quitada' : `${n} sesiones quitadas`);
 };
 
 // Datos de la cuota
@@ -772,8 +802,11 @@ async function loadDoor() {
   });
   $('#appUrl').href = appUrl; $('#appUrl').textContent = appUrl;
   drawQR($('#appQr'), appUrl, 220);
-  const { data: ent } = await sb.from('entries').select('created_at, door, profiles(first_name,last_name)').order('created_at', { ascending: false }).limit(30);
-  $('#lastEntries').innerHTML = (ent || []).map(x => `<div class="item"><b>${esc(x.profiles?.first_name)} ${esc(x.profiles?.last_name)}</b><span class="muted small">${fmtDateTime(x.created_at)} · ${esc(x.door)}</span></div>`).join('') || '<p class="muted">Sin entradas.</p>';
+  const { data: ent } = await sb.from('entries').select('id, created_at, door, profiles(first_name,last_name)').order('created_at', { ascending: false }).limit(30);
+  $('#lastEntries').innerHTML = (ent || []).map(x => `<div class="item"><div><b>${esc(x.profiles?.first_name)} ${esc(x.profiles?.last_name)}</b>
+    <div class="muted small">${fmtDateTime(x.created_at)} · ${esc(x.door)}</div></div>
+    <div class="row-btns wrap"><button class="btn small danger" data-delentry="${x.id}">Borrar</button></div></div>`).join('') || '<p class="muted">Sin entradas.</p>';
+  bindDelEntry($('#lastEntries'), loadDoor, loadDoor);
 }
 $('#doorForm').onsubmit = async e => {
   e.preventDefault();
