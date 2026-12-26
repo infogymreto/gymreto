@@ -1,6 +1,6 @@
-import { sb, $, esc, nl2br, fmtDate, fmtTime, fmtDateTime, MONTHS, REASONS, toast, drawQR, qrSig, connection, watchUpdates, linkAuth } from './common.js?v=39';
-import { bindParq, initParq, clearParq } from './parq.js?v=39';
-import { initPush, stopPush } from './push.js?v=39';
+import { sb, $, esc, nl2br, fmtDate, fmtTime, fmtDateTime, MONTHS, REASONS, toast, drawQR, qrSig, connection, watchUpdates, linkAuth } from './common.js?v=40';
+import { bindParq, initParq, clearParq } from './parq.js?v=40';
+import { initPush, stopPush } from './push.js?v=40';
 
 let me = null;          // perfil
 let calY, calM, selDay; // calendario
@@ -211,7 +211,7 @@ async function start() {
   $('#delAccount').classList.toggle('hidden', me.is_admin);
   loadHome();
   initParq(me);
-  initPush();
+  initPush(me.is_admin);
   const now = new Date(); calY = now.getFullYear(); calM = now.getMonth(); selDay = null;
 }
 
@@ -239,16 +239,27 @@ function showOffline(on) {
   $('#offlineBar')?.classList.toggle('hidden', !on);
 }
 
-// Solo genera QR quien tiene cuota activa y sesiones (el jefe, siempre que tenga sesiones)
+// El jefe no tiene límites: ni sesiones, ni caducidad, ni cuota
+const noLimit = () => !!me?.is_admin;
+
+// Solo genera QR quien tiene cuota activa y sesiones (el jefe, siempre)
 function qrBlock() {
+  if (noLimit()) return '';
   if ((status.sessions || 0) <= 0) return REASONS.sin_sesiones;
-  if (me?.is_admin) return '';
   if (status.pay_status === 'vencido') return REASONS.cuota_vencida;
   if (status.pay_status === 'sin_cuota' || !status.pay_status) return REASONS.sin_cuota;
   return '';
 }
 
 function renderSessions() {
+  if (noLimit()) {
+    $('#sessionsLeft').textContent = '∞';
+    $('#sessionsUntil').textContent = 'Sin límite';
+    $('#alertBox').classList.add('hidden');
+    $('#enterBtn').disabled = false;
+    $('#enterMsg').textContent = '';
+    return;
+  }
   const n = status.sessions || 0;
   $('#sessionsLeft').textContent = n;
   $('#sessionsUntil').textContent = n > 0 && status.next_expiry
@@ -408,9 +419,9 @@ async function loadUpcoming() {
   bindCards($('#upcoming'));
 }
 
-// Una reserva se puede cancelar hasta 2 horas antes de la clase (la base de datos también lo exige)
+// Una reserva se puede cancelar hasta 2 horas antes de la clase; el jefe, siempre (la base de datos también lo exige)
 const CANCEL_MS = 2 * 3600e3;
-const canCancel = start => new Date(start) - (Date.now() + clockOffset) >= CANCEL_MS;
+const canCancel = start => noLimit() || new Date(start) - (Date.now() + clockOffset) >= CANCEL_MS;
 
 const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
 
@@ -422,8 +433,8 @@ function classCard(c) {
       ? `<button class="link small" data-cancel="${c.id}">Cancelar</button>`
       : '<span class="muted small">Ya no se puede cancelar</span>'}`
     : full ? '<span class="state full">Completa</span>'
-    : (status.sessions || 0) <= 0 ? `<button class="btn small locked" data-locked="sin_sesiones_clase">🔒 Sin sesiones</button>`
-    : status.valid_until && dayKey(start) > status.valid_until ? `<button class="btn small locked" data-locked="caducan_antes">🔒 Renovar</button>`
+    : !noLimit() && (status.sessions || 0) <= 0 ? `<button class="btn small locked" data-locked="sin_sesiones_clase">🔒 Sin sesiones</button>`
+    : !noLimit() && status.valid_until && dayKey(start) > status.valid_until ? `<button class="btn small locked" data-locked="caducan_antes">🔒 Renovar</button>`
     : `<button class="btn small primary" data-book="${c.id}">Apuntarme</button>`;
   return `<div class="ccard${c.mine ? ' mine' : ''}${past ? ' past' : ''}${full && !c.mine ? ' full' : ''}">
     <div class="ctime"><b>${fmtTime(start)}</b><span>${fmtTime(end)}</span></div>
@@ -441,9 +452,9 @@ const dayKey = d => d.toLocaleDateString('sv-SE', { timeZone: 'Europe/Madrid' })
 
 function lockBanner() {
   const el = $('#lockBar'); if (!el) return;
-  const n = status.sessions || 0;
-  el.textContent = n <= 0 ? '🔒 ' + REASONS.sin_sesiones_clase : '';
-  el.classList.toggle('hidden', n > 0);
+  const locked = !noLimit() && (status.sessions || 0) <= 0;
+  el.textContent = locked ? '🔒 ' + REASONS.sin_sesiones_clase : '';
+  el.classList.toggle('hidden', !locked);
 }
 
 function bindCards(root) {

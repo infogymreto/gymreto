@@ -1,5 +1,5 @@
 // Notificaciones en el móvil (llegan aunque la app esté cerrada)
-import { sb, $, toast } from './common.js?v=39';
+import { sb, $, toast } from './common.js?v=40';
 
 const supported = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
 const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
@@ -27,7 +27,7 @@ function bar(text, button) {
   if (text) { $('#pushText').textContent = text; $('#pushBtn').textContent = button; }
 }
 
-export function initPush() {
+export function initPush(isBoss) {
   if (!supported) {
     // En iPhone solo hay notificaciones con la app instalada en la pantalla de inicio
     if (isIOS && !standalone) {
@@ -38,7 +38,7 @@ export function initPush() {
   }
   if (Notification.permission === 'granted') { bar(''); subscribe(false).catch(() => {}); return; }
   if (Notification.permission === 'denied') return bar('');
-  bar('Recibe un aviso cuando venza tu cuota', 'Activar');
+  bar(isBoss ? 'Recibe los avisos en este móvil' : 'Recibe un aviso cuando venza tu cuota', 'Activar');
   $('#pushBtn').onclick = async e => {
     const b = e.currentTarget; b.disabled = true;
     try {
