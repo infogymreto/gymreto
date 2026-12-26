@@ -1,6 +1,6 @@
 // Puestos (personal con login propio) y Vigilancia: solo los usa el jefe.
 // Los permisos y el registro están en la base de datos (supabase/schema.sql); aquí solo se muestran.
-import { sb, $, esc, fmtDateTime, toast } from './common.js?v=37';
+import { sb, $, esc, fmtDateTime, toast } from './common.js?v=38';
 
 export const STAFF_DOMAIN = '@puesto.invalid';
 // "Marín López" -> "marin.lopez": el usuario con el que entra el puesto
@@ -68,7 +68,7 @@ export async function loadStaff() {
 export async function drawOffer(client) {
   const f = $('#offerForm'), name = `${client.first_name} ${client.last_name}`.trim();
   f.classList.add('hidden');
-  if (client.is_admin) return;
+  if (client.is_admin || !client.email) return; // sin correo no podría entrar al panel
   const { data: s, error } = await sb.from('staff').select('*').eq('id', client.id).is('deleted_at', null).maybeSingle();
   if (error) return toast(error.message, false);
   if ($('#userDlg').dataset.client !== client.id) return; // mientras cargaba se ha abierto otra ficha
