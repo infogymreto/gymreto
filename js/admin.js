@@ -1,7 +1,7 @@
-import { sb, $, esc, nl2br, fmtDate, fmtTime, fmtDateTime, MONTHS, toast, renderMonth, drawQR, testBases, watchUpdates } from './common.js?v=39';
-import { drawOffer, loadStaff, loadWatch, loginOf, STAFF_DOMAIN } from './puestos.js?v=39';
-import { showParq } from './parq.js?v=39';
-import { initGestion, loadGestion, errText } from './gestion.js?v=39';
+import { sb, $, esc, nl2br, fmtDate, fmtTime, fmtDateTime, MONTHS, toast, renderMonth, drawQR, testBases, watchUpdates } from './common.js?v=40';
+import { drawOffer, loadStaff, loadWatch, loginOf, STAFF_DOMAIN } from './puestos.js?v=40';
+import { showParq } from './parq.js?v=40';
+import { initGestion, loadGestion, errText } from './gestion.js?v=40';
 
 let users = [];
 let current = null;
@@ -110,7 +110,10 @@ const addMonths = (s, n) => {
 };
 const fd = s => s ? parse(s).toLocaleDateString('es-ES', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '—';
 const euro = n => (Number(n) || 0).toLocaleString('es-ES', { style: 'currency', currency: 'EUR' });
-const badge = st => { const [t, c] = STATUS[st] || STATUS.sin_cuota; return `<span class="tag ${c}">${t}</span>`; };
+const badge = (st, boss) => { const [t, c] = boss ? ['Sin límite', 'green'] : STATUS[st] || STATUS.sin_cuota; return `<span class="tag ${c}">${t}</span>`; };
+// El jefe no tiene límites: cuenta siempre como al día, sin caducidad ni próximo pago
+const withBoss = list => list.map(u => u.is_admin ? { ...u, sessions: Infinity, sessions_until: null, next_payment: null, pay_status: 'al_dia' } : u);
+const sesTxt = n => n === Infinity ? '∞' : n;
 let filter = '', kpi = {};
 const members = () => users.filter(u => !u.is_admin);
 function drawStats() {
@@ -160,7 +163,8 @@ async function loadUsers() {
     sb.from('session_packs').select('user_id, expires_on').gt('remaining', 0).gte('expires_on', today).lt('expires_on', in7.toISOString().slice(0, 10)),
   ]);
   if (error) return toast(error.message, false);
-  users = u || [];
+  users = withBoss(u || []);
+  const bosses = new Set(users.filter(x => x.is_admin).map(x => x.id));
   const sum = l => l.reduce((a, p) => a + Number(p.amount), 0);
   kpi = {
     entradasHoy: (e || []).filter(x => new Date(x.created_at) >= d0).length,
@@ -170,7 +174,7 @@ async function loadUsers() {
     clasesHoy: (cls || []).length,
     apuntados: (cls || []).reduce((a, c) => a + (c.booked || 0), 0),
     plazas: (cls || []).reduce((a, c) => a + (c.capacity || 0), 0),
-    caducan: new Set((packs || []).map(p => p.user_id)).size,
+    caducan: new Set((packs || []).map(p => p.user_id).filter(id => !bosses.has(id))).size,
   };
   $('#actList').innerHTML = [...new Set(users.map(x => x.activity).filter(Boolean))].map(a => `<option>${esc(a)}</option>`).join('');
   drawUsers();
@@ -213,10 +217,10 @@ function drawUsers() {
     <td><a href="tel:${esc(u.phone)}" onclick="event.stopPropagation()">${esc(u.phone)}</a></td>
     <td class="small">${esc(u.activity) || '—'}</td>
     <td>${u.fee ? euro(u.fee) : '—'}</td>
-    <td><span class="tag ${u.sessions <= 0 ? 'red' : u.sessions <= 2 ? 'amber' : 'green'}">${u.sessions}</span>
+    <td><span class="tag ${u.sessions <= 0 ? 'red' : u.sessions <= 2 ? 'amber' : 'green'}">${sesTxt(u.sessions)}</span>
       ${u.sessions_until ? `<span class="small muted"> hasta ${fd(u.sessions_until)}</span>` : ''}</td>
     <td class="small">${fd(u.next_payment)}</td>
-    <td>${badge(u.pay_status)}</td></tr>`).join('')
+    <td>${badge(u.pay_status, u.is_admin)}</td></tr>`).join('')
     || '<tr><td colspan="7" class="muted">Sin resultados</td></tr>';
   $('#usersTable tbody').querySelectorAll('tr[data-id]').forEach(tr => tr.onclick = () => openUser(tr.dataset.id));
 }
@@ -251,15 +255,15 @@ async function openUser(id) {
 }
 
 function renderUserHead() {
-  $('#uSessions').textContent = current.sessions;
+  $('#uSessions').textContent = sesTxt(current.sessions);
   $('#uSessionsUntil').textContent = current.sessions_until ? `hasta ${fd(current.sessions_until)}` : '';
-  $('#uPay').innerHTML = badge(current.pay_status);
-  $('#uNext').textContent = `${current.fee ? euro(current.fee) + ' · ' : ''}próximo pago ${fd(current.next_payment)}`;
+  $('#uPay').innerHTML = badge(current.pay_status, current.is_admin);
+  $('#uNext').textContent = current.is_admin ? 'sin cuota ni caducidad' : `${current.fee ? euro(current.fee) + ' · ' : ''}próximo pago ${fd(current.next_payment)}`;
 }
 
 async function refreshCurrent() {
   const { data } = await sb.rpc('admin_users');
-  users = data || users;
+  users = data ? withBoss(data) : users;
   current = users.find(u => u.id === current.id) || current;
   renderUserHead(); drawUsers(); loadUserDetail();
 }

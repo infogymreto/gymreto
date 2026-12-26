@@ -503,6 +503,7 @@ grant execute on function public.generate_qr(), public.add_sessions(uuid, int, d
 alter table public.notifications add column if not exists auto_key text;
 create unique index if not exists notifications_auto_key on public.notifications (auto_key);
 
+-- El jefe no tiene límites: no recibe avisos de sesiones ni de cuota
 create or replace function public.daily_notices()
 returns int language plpgsql security definer set search_path = public as $$
 declare n int := 0; k int;
@@ -512,7 +513,7 @@ begin
   select 'Tus sesiones caducan hoy',
          'Hoy es el último día para usar tus ' || sum(s.remaining) || ' sesiones. Pasa por recepción para renovar tu bono.',
          s.user_id, 'cad:' || s.user_id || ':' || today_es()
-  from session_packs s
+  from session_packs s join profiles p on p.id = s.user_id and not p.is_admin
   where s.expires_on = today_es() and s.remaining > 0 and s.starts_on <= today_es()
   group by s.user_id
   on conflict (auto_key) do nothing;
@@ -523,7 +524,7 @@ begin
   select 'Tus sesiones caducan pronto',
          'Te quedan ' || sum(s.remaining) || ' sesiones que caducan el ' || to_char(today_es() + 3, 'DD/MM') || '. ¡Aprovéchalas!',
          s.user_id, 'cad3:' || s.user_id || ':' || (today_es() + 3)
-  from session_packs s
+  from session_packs s join profiles p on p.id = s.user_id and not p.is_admin
   where s.expires_on = today_es() + 3 and s.remaining > 0 and s.starts_on <= today_es()
   group by s.user_id
   on conflict (auto_key) do nothing;
@@ -540,7 +541,7 @@ begin
     (-3,  'pago+3',  'Tu cuota está vencida',    c.cuota || ' venció el ' || c.dia || '. Pasa por recepción para renovarla y seguir entrenando.'),
     (-15, 'pago+15', 'Tu cuota sigue vencida',   c.cuota || ' venció el ' || c.dia || ', hace 15 días. Pasa por recepción para renovarla. ¡Te esperamos!')
   ) as m(dias, k, title, body)
-  where p.next_payment = today_es() + m.dias
+  where p.next_payment = today_es() + m.dias and not p.is_admin
   on conflict (auto_key) do nothing;
   get diagnostics k = row_count; n := n + k;
 
@@ -707,13 +708,16 @@ begin
       case when v_prof.next_payment is null then 'sin_cuota' else 'cuota_vencida' end,
       'name', v_prof.first_name || ' ' || v_prof.last_name);
   end if;
-  select id into v_pack from session_packs
-    where user_id = p_user and remaining > 0 and starts_on <= v_day and expires_on >= v_day
-    order by expires_on, id limit 1 for update;
-  if v_pack is null then
-    return json_build_object('ok', false, 'reason', 'sin_sesiones', 'name', v_prof.first_name || ' ' || v_prof.last_name);
+  -- El jefe entra siempre y no gasta sesiones
+  if not v_prof.is_admin then
+    select id into v_pack from session_packs
+      where user_id = p_user and remaining > 0 and starts_on <= v_day and expires_on >= v_day
+      order by expires_on, id limit 1 for update;
+    if v_pack is null then
+      return json_build_object('ok', false, 'reason', 'sin_sesiones', 'name', v_prof.first_name || ' ' || v_prof.last_name);
+    end if;
+    update session_packs set remaining = remaining - 1 where id = v_pack;
   end if;
-  update session_packs set remaining = remaining - 1 where id = v_pack;
   insert into entries (user_id, door, created_at) values (p_user, p_door, p_at);
   delete from qr_uses where win < (extract(epoch from now()) / 10)::bigint - 60480; -- guarda 1 semana
   return json_build_object('ok', true, 'name', v_prof.first_name || ' ' || v_prof.last_name,
@@ -762,10 +766,10 @@ begin
   if not exists (select 1 from door_keys where key = p_door_key) then return null; end if;
   return (select coalesce(json_agg(json_build_object(
       'u', p.id, 'n', p.first_name || ' ' || p.last_name, 'k', p.qr_secret,
-      's', available_sessions(p.id),
+      's', case when p.is_admin then 9999 else available_sessions(p.id) end, -- el jefe no tiene límite
       'v', case when not p.is_admin and pay_status(p.next_payment) in ('vencido', 'sin_cuota') then pay_status(p.next_payment) end,
       'l', (select max(e.created_at) from entries e where e.user_id = p.id))), '[]'::json)
-    from profiles p where available_sessions(p.id) > 0);
+    from profiles p where p.is_admin or available_sessions(p.id) > 0);
 end $$;
 revoke all on function public.door_roster(text) from public;
 grant execute on function public.door_roster(text) to anon, authenticated;
