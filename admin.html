@@ -381,6 +381,15 @@
         </form>
       </details>
 
+      <details class="card only-boss">
+        <summary>➖ Quitar sesiones</summary>
+        <form id="subForm" class="form">
+          <label>Nº de sesiones a quitar<input type="number" name="n" value="1" min="1" required></label>
+          <p class="muted small">Se quitan de las sesiones disponibles hoy, empezando por las que caducan antes.</p>
+          <button class="btn danger" type="submit">Quitar sesiones</button>
+        </form>
+      </details>
+
       <h3>Bonos de sesiones</h3>
       <div id="uPacks" class="list"></div>
 
