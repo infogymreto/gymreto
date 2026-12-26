@@ -1,5 +1,5 @@
-import { sb, $, esc, nl2br, fmtDate, fmtTime, fmtDateTime, MONTHS, REASONS, toast, drawQR, qrSig, connection, watchUpdates } from './common.js?v=35';
-import { bindParq, initParq, clearParq } from './parq.js?v=35';
+import { sb, $, esc, nl2br, fmtDate, fmtTime, fmtDateTime, MONTHS, REASONS, toast, drawQR, qrSig, connection, watchUpdates } from './common.js?v=36';
+import { bindParq, initParq, clearParq } from './parq.js?v=36';
 
 let me = null;          // perfil
 let calY, calM, selDay; // calendario
@@ -384,13 +384,19 @@ async function loadUpcoming() {
   bindCards($('#upcoming'));
 }
 
+// Una reserva se puede cancelar hasta 2 horas antes de la clase (la base de datos también lo exige)
+const CANCEL_MS = 2 * 3600e3;
+const canCancel = start => new Date(start) - (Date.now() + clockOffset) >= CANCEL_MS;
+
 const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
 
 function classCard(c) {
   const start = new Date(c.starts_at), end = new Date(start.getTime() + c.duration_min * 60000);
   const full = c.booked >= c.capacity, past = start < new Date();
   const action = past ? '<span class="state muted">Finalizada</span>'
-    : c.mine ? `<span class="state ok">✓ Apuntado</span><button class="link small" data-cancel="${c.id}">Cancelar</button>`
+    : c.mine ? `<span class="state ok">✓ Apuntado</span>${canCancel(start)
+      ? `<button class="link small" data-cancel="${c.id}">Cancelar</button>`
+      : '<span class="muted small">Ya no se puede cancelar</span>'}`
     : full ? '<span class="state full">Completa</span>'
     : (status.sessions || 0) <= 0 ? `<button class="btn small locked" data-locked="sin_sesiones_clase">🔒 Sin sesiones</button>`
     : status.valid_until && dayKey(start) > status.valid_until ? `<button class="btn small locked" data-locked="caducan_antes">🔒 Renovar</button>`
@@ -429,8 +435,11 @@ function bindCards(root) {
   });
   root.querySelectorAll('[data-cancel]').forEach(b => b.onclick = async () => {
     if (b.dataset.confirm !== '1') { b.dataset.confirm = '1'; b.textContent = '¿Seguro?'; return; }
-    await sb.from('bookings').delete().eq('class_id', +b.dataset.cancel).eq('user_id', me.id);
-    toast('Reserva cancelada');
+    b.disabled = true;
+    const { data, error } = await sb.from('bookings').delete().eq('class_id', +b.dataset.cancel).eq('user_id', me.id).select('class_id');
+    if (error) toast('No se pudo cancelar. Inténtalo de nuevo.', false);
+    else if (!data.length) toast(REASONS.tarde_cancelar, false);
+    else toast('Reserva cancelada');
     loadMonth();
   });
 }
