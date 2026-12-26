@@ -7,7 +7,7 @@
   <title>GymReto · Panel</title>
   <link rel="icon" href="favicon.png">
   <link rel="apple-touch-icon" href="apple-touch-icon.png">
-  <link rel="stylesheet" href="css/style.css?v=35">
+  <link rel="stylesheet" href="css/style.css?v=36">
 </head>
 <body class="admin">
   <div id="login" class="screen hidden">
@@ -381,6 +381,15 @@
         </form>
       </details>
 
+      <details class="card only-boss">
+        <summary>➖ Quitar sesiones</summary>
+        <form id="subForm" class="form">
+          <label>Nº de sesiones a quitar<input type="number" name="n" value="1" min="1" required></label>
+          <p class="muted small">Se quitan de las sesiones disponibles hoy, empezando por las que caducan antes.</p>
+          <button class="btn danger" type="submit">Quitar sesiones</button>
+        </form>
+      </details>
+
       <h3>Bonos de sesiones</h3>
       <div id="uPacks" class="list"></div>
 
@@ -442,8 +451,8 @@
     function showErr(m) { var d = document.getElementById('jsErr') || document.body.appendChild(Object.assign(document.createElement('div'), { id: 'jsErr' }));
       d.textContent = 'Error: ' + m; }
   </script>
-  <div class="ver">v35</div>
+  <div class="ver">v36</div>
   <script src="vendor/supabase.js"></script>
-  <script type="module" src="js/admin.js?v=35"></script>
+  <script type="module" src="js/admin.js?v=36"></script>
 </body>
 </html>
