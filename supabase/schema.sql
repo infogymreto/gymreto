@@ -380,9 +380,14 @@ alter table public.bookings enable row level security;
 drop policy if exists "reservas propias o admin" on public.bookings;
 create policy "reservas propias o admin" on public.bookings
   for select using (auth.uid() = user_id or public.is_admin());
+-- El cliente puede cancelar hasta 2 horas antes de que empiece la clase; el jefe, siempre
 drop policy if exists "cancelar reserva propia" on public.bookings;
 create policy "cancelar reserva propia" on public.bookings
-  for delete using (auth.uid() = user_id or public.is_admin());
+  for delete using (
+    public.is_admin()
+    or (auth.uid() = user_id
+        and exists (select 1 from public.classes c
+                    where c.id = class_id and c.starts_at >= now() + interval '2 hours')));
 
 -- Clases de un rango de fechas con plazas ocupadas y si estoy apuntado
 create or replace function public.get_classes(p_from timestamptz, p_to timestamptz)

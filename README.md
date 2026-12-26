@@ -22,6 +22,7 @@ sesiones que se descuentan al pasar por la puerta, calendario de clases y panel 
   La situación se calcula sola: **Al día**, **Vence pronto** (7 días o menos) o **Vencido**.
 - La sesión se descuenta **cuando el lector valida el QR**, no al generarlo. Un QR caducado o ya usado no sirve.
 - Con 0 sesiones el botón ENTRAR no genera QR y el lector deniega el acceso.
+- El cliente puede cancelar una reserva **hasta 2 horas antes** de la clase.
 - Los clientes no pueden cambiarse sus propias sesiones: solo el jefe.
 - Cada cliente rellena en la app el cuestionario de salud **PAR-Q** (vale 12 meses). Solo lo ven él y el jefe, en su ficha; los puestos no.
   Un «Sí» no bloquea la entrada: avisa de que consulte a su médico.
