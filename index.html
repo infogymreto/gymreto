@@ -12,7 +12,7 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
   <meta name="apple-mobile-web-app-title" content="GymReto">
-  <link rel="stylesheet" href="css/style.css?v=35">
+  <link rel="stylesheet" href="css/style.css?v=36">
 </head>
 <body>
   <!-- Acceso / registro -->
@@ -65,6 +65,7 @@
 
     <main>
       <div id="parqBar" class="parq-bar hidden"><span>📝 <span id="parqBarText"></span></span><button id="parqOpen" class="link small" type="button">Rellenar</button></div>
+      <div id="pushBar" class="parq-bar hidden"><span>🔔 <span id="pushText"></span></span><button id="pushBtn" class="link small" type="button"></button></div>
       <div id="tab-home" class="tab">
         <div id="offlineBar" class="offline-bar hidden">📶 Sin conexión. Tu QR funciona igual; los datos se actualizarán cuando vuelva internet.</div>
         <p class="hello">Hola, <span id="userName"></span></p>
@@ -208,8 +209,8 @@
     function showErr(m) { var d = document.getElementById('jsErr') || document.body.appendChild(Object.assign(document.createElement('div'), { id: 'jsErr' }));
       d.textContent = 'Error: ' + m; }
   </script>
-  <div class="ver">v35</div>
+  <div class="ver">v36</div>
   <script src="vendor/supabase.js"></script>
-  <script type="module" src="js/app.js?v=35"></script>
+  <script type="module" src="js/app.js?v=36"></script>
 </body>
 </html>

@@ -20,6 +20,8 @@ sesiones que se descuentan al pasar por la puerta, calendario de clases y panel 
   o como **sesiones sueltas** (1 semana, 1, 2 o 3 meses, o hasta una fecha).
 - Cada cliente tiene su cuota: actividad, grupo, turno, importe, fecha de inicio y próximo pago.
   La situación se calcula sola: **Al día**, **Vence pronto** (7 días o menos) o **Vencido**.
+- La cuota avisa sola al cliente **5 días antes** de vencer, **el día que vence**, y **3 y 15 días después** si sigue sin pagar.
+  Llega a la app, al correo y al móvil (aunque la app esté cerrada) si el cliente pulsa **Activar** en Home. En iPhone hace falta tener la app instalada.
 - La sesión se descuenta **cuando el lector valida el QR**, no al generarlo. Un QR caducado o ya usado no sirve.
 - Con 0 sesiones el botón ENTRAR no genera QR y el lector deniega el acceso.
 - Los clientes no pueden cambiarse sus propias sesiones: solo el jefe.
@@ -61,6 +63,11 @@ Al volver a entrar verás el botón **Panel jefe**.
    - **Lector QR de control de acceso comercial**: puede llamar a la función `validate_qr(p_token, p_door_key)`
      de Supabase (`POST https://TU-PROYECTO.supabase.co/rest/v1/rpc/validate_qr` con la clave anon) y abrir si `ok` es `true`.
    - Mientras tanto, recepción usa el lector y abre a mano.
+
+### Notificaciones en el móvil
+Las envía la función `supabase/functions/push` (Edge Function, sin verificación de JWT: comprueba su propia clave `push_secret`).
+Después de ejecutar `schema.sql` y desplegarla, se llama una vez para que cree sus claves:
+`select net.http_post(url := setting('push_url'), headers := jsonb_build_object('x-push-secret', setting('push_secret'), 'Content-Type', 'application/json'), body := '{}'::jsonb);`
 
 ### 6. QR para recepción
 En **Panel jefe → Puerta** aparece el QR con el link de la app: imprímelo y ponlo en recepción.

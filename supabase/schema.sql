@@ -524,21 +524,18 @@ begin
   on conflict (auto_key) do nothing;
   get diagnostics k = row_count; n := n + k;
 
-  -- Cuota que vence hoy
+  -- Cuota: 5 días antes, el día que vence, y 3 y 15 días después si sigue sin pagar
   insert into notifications (title, body, user_id, auto_key)
-  select 'Hoy vence tu cuota',
-         'Tu cuota de ' || coalesce(nullif(p.activity, ''), 'GymReto') || ' vence hoy. Puedes pagarla en recepción.',
-         p.id, 'pago:' || p.id || ':' || p.next_payment
-  from profiles p where p.next_payment = today_es()
-  on conflict (auto_key) do nothing;
-  get diagnostics k = row_count; n := n + k;
-
-  -- Cuota que vence en 3 días
-  insert into notifications (title, body, user_id, auto_key)
-  select 'Tu cuota vence pronto',
-         'Tu cuota vence el ' || to_char(p.next_payment, 'DD/MM') || '. Recuerda pagarla en recepción.',
-         p.id, 'pago3:' || p.id || ':' || p.next_payment
-  from profiles p where p.next_payment = today_es() + 3
+  select m.title, m.body, p.id, m.k || ':' || p.id || ':' || p.next_payment
+  from profiles p
+  cross join lateral (select 'Tu cuota de ' || coalesce(nullif(p.activity, ''), 'GymReto') as cuota, to_char(p.next_payment, 'DD/MM') as dia) c
+  cross join lateral (values
+    ( 5,  'pago5',   'Tu cuota vence en 5 días', c.cuota || ' vence el ' || c.dia || '. Recuerda pagarla en recepción.'),
+    ( 0,  'pago',    'Hoy vence tu cuota',       c.cuota || ' vence hoy. Puedes pagarla en recepción.'),
+    (-3,  'pago+3',  'Tu cuota está vencida',    c.cuota || ' venció el ' || c.dia || '. Pasa por recepción para renovarla y seguir entrenando.'),
+    (-15, 'pago+15', 'Tu cuota sigue vencida',   c.cuota || ' venció el ' || c.dia || ', hace 15 días. Pasa por recepción para renovarla. ¡Te esperamos!')
+  ) as m(dias, k, title, body)
+  where p.next_payment = today_es() + m.dias
   on conflict (auto_key) do nothing;
   get diagnostics k = row_count; n := n + k;
 
@@ -1604,3 +1601,83 @@ revoke all on function public.protect_invoiced_payment(), public.audit_expenses(
   public.invoice_label(public.global_invoices) from public, anon, authenticated;
 revoke all on function public.create_global_invoice(date, date, date), public.delete_last_global_invoice(bigint) from public, anon;
 grant execute on function public.create_global_invoice(date, date, date), public.delete_last_global_invoice(bigint) to authenticated;
+
+-- =====================================================================
+-- Notificaciones en el móvil (Web Push): llegan aunque la app esté cerrada
+-- =====================================================================
+-- Las envía la función "push" (supabase/functions/push). Un cliente puede tener varios dispositivos.
+create table if not exists public.push_subs (
+  endpoint   text primary key,
+  user_id    uuid not null references public.profiles on delete cascade,
+  p256dh     text not null,
+  auth       text not null,
+  created_at timestamptz not null default now()
+);
+create index if not exists push_subs_user on public.push_subs (user_id);
+alter table public.push_subs enable row level security;
+revoke all on public.push_subs from anon, authenticated;
+grant select, delete on public.push_subs to service_role;
+grant select, insert on public.app_settings to service_role;
+
+insert into public.app_settings (key, value) values
+  ('push_url', 'https://hdjoqdqmxysazsrhrhkr.supabase.co/functions/v1/push'),
+  ('push_secret', replace(gen_random_uuid()::text, '-', '') || replace(gen_random_uuid()::text, '-', ''))
+on conflict (key) do nothing;
+
+-- Envía una notificación a todos los dispositivos de un cliente
+create or replace function public.send_push(p_user uuid, p_title text, p_body text, p_tag text default null)
+returns boolean language plpgsql security definer set search_path = public as $$
+begin
+  if not exists (select 1 from push_subs where user_id = p_user) then return false; end if;
+  perform net.http_post(
+    url := setting('push_url'),
+    headers := jsonb_build_object('x-push-secret', setting('push_secret'), 'Content-Type', 'application/json'),
+    body := jsonb_build_object('user_id', p_user, 'title', p_title, 'body', p_body, 'tag', p_tag),
+    timeout_milliseconds := 20000);
+  return true;
+exception when others then
+  raise notice 'No se pudo enviar la notificación: %', sqlerrm;
+  return false;
+end $$;
+revoke all on function public.send_push(uuid, text, text, text) from public, anon, authenticated;
+
+-- Los avisos de la cuota llegan también al móvil
+create or replace function public.notify_by_push()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  perform send_push(new.user_id, new.title, new.body, 'cuota');
+  return new;
+end $$;
+revoke all on function public.notify_by_push() from public, anon, authenticated;
+drop trigger if exists notifications_push on public.notifications;
+create trigger notifications_push after insert on public.notifications
+  for each row when (new.user_id is not null and new.auto_key like 'pago%') execute function public.notify_by_push();
+
+-- Clave pública que necesita el móvil para apuntarse
+create or replace function public.push_key()
+returns text language sql stable security definer set search_path = public as $$
+  select setting('vapid_public');
+$$;
+revoke all on function public.push_key() from public, anon;
+grant execute on function public.push_key() to authenticated;
+
+-- El cliente apunta su móvil. Solo se aceptan los servicios de Google, Apple, Mozilla y Microsoft.
+create or replace function public.save_push(p_endpoint text, p_p256dh text, p_auth text, p_hello boolean default false)
+returns void language plpgsql security definer set search_path = public as $$
+begin
+  if auth.uid() is null then raise exception 'no_autenticado'; end if;
+  if length(p_endpoint) > 1000 or p_endpoint !~ '^https://([a-z0-9-]+\.)*(fcm\.googleapis\.com|push\.apple\.com|push\.services\.mozilla\.com|notify\.windows\.com)/'
+     or length(p_p256dh) not between 80 and 100 or length(p_auth) not between 16 and 40 then
+    raise exception 'dispositivo_no_valido';
+  end if;
+  insert into push_subs (endpoint, user_id, p256dh, auth) values (p_endpoint, auth.uid(), p_p256dh, p_auth)
+  on conflict (endpoint) do update set user_id = excluded.user_id, p256dh = excluded.p256dh, auth = excluded.auth, created_at = now();
+  -- Como mucho 5 dispositivos por persona: se quedan los últimos
+  delete from push_subs where user_id = auth.uid() and endpoint not in
+    (select endpoint from push_subs where user_id = auth.uid() order by (endpoint = p_endpoint) desc, created_at desc limit 5);
+  if p_hello then
+    perform send_push(auth.uid(), 'Avisos activados', 'Te avisaremos aquí cuando tu cuota esté a punto de vencer.', 'hola');
+  end if;
+end $$;
+revoke all on function public.save_push(text, text, text, boolean) from public, anon;
+grant execute on function public.save_push(text, text, text, boolean) to authenticated;
